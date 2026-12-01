@@ -102,13 +102,13 @@ def register(ctx) -> None:
         ctx.register_hook("transform_tool_result", key_pool.on_tool_result)
     except Exception:  # cố hết sức — thiếu kho khoá thì công cụ vẫn chạy với khoá trong .env
         logger.warning("[zalo] không bật được kho khoá dự phòng", exc_info=True)
-    # Nguồn tạo ảnh/video (dashboard › Tạo ảnh & video): image_gen.provider "2anh" đi lần lượt Stali → 9router → ChatGPT
-    # theo ưu tiên, lỗi thì sang nguồn kế; video_gen.provider "stali". Xem media_engines.py.
+    # Nguồn vẽ ảnh (dashboard › Tạo ảnh): image_gen.provider "2anh" đi lần lượt 2Anh AI → 9router → ChatGPT
+    # theo ưu tiên, lỗi thì sang nguồn kế. Xem media_engines.py.
     try:
         from . import media_engines
         media_engines.register(ctx)
-    except Exception:  # cố hết sức — thiếu thì image_generate/video_generate dùng nguồn khác đã cấu hình
-        logger.warning("[zalo] không đăng ký được nguồn tạo ảnh/video", exc_info=True)
+    except Exception:  # cố hết sức — thiếu thì image_generate dùng nguồn khác đã cấu hình
+        logger.warning("[zalo] không đăng ký được nguồn vẽ ảnh", exc_info=True)
     # Bot đang đốt tiền model (công cụ lỗi lặp, token tăng vọt): báo người vận hành qua bot của họ — xem burn_alert.py.
     try:
         from . import burn_alert

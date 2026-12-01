@@ -71,12 +71,12 @@ test('Khoá API: danh sách khoá dự phòng qua API — thêm, dùng khoá kh�
   assert.ok(!JSON.stringify(deps.activity.list()).includes(B));
 });
 
-test('Tạo ảnh & video: chỉ Quản trị; lưu thứ tự nguồn → chọn bộ điều phối 2anh + video Stali, bật cờ khởi động lại; thử không vẽ', async (t) => {
+test('Tạo ảnh: chỉ Quản trị; lưu thứ tự nguồn → chọn bộ điều phối 2anh (không tạo video_gen), bật cờ khởi động lại; thử không vẽ', async (t) => {
   const { deps, envFile, configFile } = withAi(t);
-  writeFileSync(envFile, 'STALI_API_KEY=sk-stali-0123456789abcdef\n');
+  writeFileSync(envFile, 'SHOP_2ANH_API_KEY=sk-shop-0123456789abcdef\n');
   deps.mediaEngines = createMediaEngines({ hermesHome: deps.dir, configFile, envFile, fetchImpl: async (url, init) => {
     assert.equal(init.method, undefined, 'Thử chỉ GET danh sách model');
-    return { ok: true, status: 200, json: async () => ({ data: [{ id: 'req/gpt-image-2' }] }) };
+    return { ok: true, status: 200, json: async () => ({ data: [{ id: 'eco-gpt-image-2' }] }) };
   } });
   mkdirSync(join(deps.dir, 'zalo'), { recursive: true });
   const { call } = await startApp(t, deps);
@@ -84,17 +84,18 @@ test('Tạo ảnh & video: chỉ Quản trị; lưu thứ tự nguồn → chọ
   assert.equal((await call('/api/admin/ai/media', { cookie: owner })).status, 403);
   const admin = await loginAs(t, deps, call);
   const v = (await call('/api/admin/ai/media', { cookie: admin })).json;
-  assert.deepEqual(v.settings.image.engines.map((e) => e.id), ['stali', '9router', 'codex']);
-  assert.equal(v.ready.stali, true);
-  assert.ok(!JSON.stringify(v).includes('sk-stali-0123'), 'không lộ khoá');
-  const body = { settings: { image: { engines: [{ id: '9router', model: 'cx/gpt-image' }, { id: 'stali' }, { id: 'codex', enabled: false }] }, video: { model: 'veo-3.1', seconds: 8 } } };
+  assert.deepEqual(v.settings.image.engines.map((e) => e.id), ['2anh', '9router', 'codex']);
+  assert.equal(v.ready['2anh'], true);
+  assert.ok(!JSON.stringify(v).includes('sk-shop-0123'), 'không lộ khoá');
+  const body = { settings: { image: { engines: [{ id: '9router', model: 'cx/gpt-image' }, { id: '2anh' }, { id: 'codex', enabled: false }] } } };
   const saved = (await call('/api/admin/ai/media', { method: 'PUT', cookie: admin, body })).json;
-  assert.deepEqual(saved.settings.image.engines.map((e) => e.id), ['9router', 'stali', 'codex']);
+  assert.deepEqual(saved.settings.image.engines.map((e) => e.id), ['9router', '2anh', 'codex']);
   assert.match(readFileSync(configFile, 'utf8'), /provider: 2anh/);
-  assert.match(readFileSync(configFile, 'utf8'), /video_gen:\n {2}provider: stali/);
+  assert.doesNotMatch(readFileSync(configFile, 'utf8'), /video_gen/);
   assert.ok(deps.restartFlags.get().assistant, 'đổi nguồn → cần khởi động lại trợ lý');
-  assert.equal((await call('/api/admin/ai/media', { method: 'PUT', cookie: admin, body: { settings: { video: { model: 'sora' } } } })).status, 400);
-  const tried = (await call('/api/admin/ai/media/test', { method: 'POST', cookie: admin, body: { kind: 'image', engine: 'stali' } })).json;
+  assert.equal((await call('/api/admin/ai/media', { method: 'PUT', cookie: admin, body: { settings: { image: { engines: [{ id: '9router', model: 'a b"c' }] } } } })).status, 400);
+  const tried = (await call('/api/admin/ai/media/test', { method: 'POST', cookie: admin, body: { kind: 'image', engine: '2anh' } })).json;
+  assert.equal((await call('/api/admin/ai/media/test', { method: 'POST', cookie: admin, body: { kind: 'video' } })).status, 400, 'không còn thử video');
   assert.equal(tried.result.ok, true);
   assert.deepEqual(deps.activity.list().filter((e) => e.action === 'media_engines').length, 1);
 });

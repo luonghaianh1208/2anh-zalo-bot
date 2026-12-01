@@ -1,4 +1,4 @@
-// Giá model (cổng AI trả `pricing`, vd. Stali): định dạng tiền Việt và ước tính chi phí một lượt gọi AI để khách so sánh.
+// Giá model (cổng AI trả `pricing` trong /models): định dạng tiền Việt và ước tính chi phí một lượt gọi AI để khách so sánh.
 
 /** Một lượt gọi AI của bot Zalo: lời nhắc hệ thống + công cụ + lịch sử khoảng 25.000 token vào, trả lời khoảng 600 token. */
 export const TYPICAL_CALL = { input: 25_000, output: 600 };

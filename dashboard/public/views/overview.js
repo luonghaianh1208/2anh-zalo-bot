@@ -219,7 +219,8 @@ function BotUses() {
 }
 
 const KIND_LABEL = { vision: 'Đọc ảnh', image: 'Vẽ ảnh', video: 'Tạo video' };
-const ENGINE_LABEL = { stali: 'Stali', '9router': '9router', codex: 'ChatGPT (Codex)' };
+// `stali` còn trong sổ cũ (nguồn đã bỏ) — giữ nhãn để lịch sử đọc được.
+const ENGINE_LABEL = { '2anh': '2Anh AI', stali: 'Stali', '9router': '9router', codex: 'ChatGPT (Codex)' };
 const nf = new Intl.NumberFormat('vi-VN');
 
 /** Sử dụng AI ngoài lượt gọi model chính: đọc ảnh, vẽ ảnh, tạo video — theo loại, nguồn + model, người dùng. */

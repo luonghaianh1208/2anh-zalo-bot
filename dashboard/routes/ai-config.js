@@ -69,7 +69,7 @@ export function aiConfigRoutes({ aiKeys, aiModels, agentConfig, mediaEngines, re
     try { res.json({ ok: true, ...(await aiKeys.test(String(req.params.key))) }); } catch (err) { fail(res, err, 'Chưa kiểm tra được khoá.'); }
   });
 
-  // Tạo ảnh & video: nguồn ảnh xếp ưu tiên (Stali / 9router / ChatGPT) + video Stali. Plugin đọc lại tệp — áp dụng ngay.
+  // Tạo ảnh: nguồn ảnh xếp ưu tiên (2Anh AI / 9router / ChatGPT). Plugin đọc lại tệp — áp dụng ngay.
   if (mediaEngines) {
     r.get('/admin/ai/media', ...guard, (req, res) => {
       try { res.json({ ok: true, ...mediaEngines.view() }); } catch (err) { fail(res, err, 'Chưa đọc được cài đặt tạo ảnh.'); }
@@ -77,7 +77,7 @@ export function aiConfigRoutes({ aiKeys, aiModels, agentConfig, mediaEngines, re
     r.put('/admin/ai/media', ...guard, (req, res) => {
       try {
         const { changedProviders } = mediaEngines.save(req.body?.settings);
-        if (changedProviders) restartFlags?.mark('assistant', 'Tạo ảnh & video');
+        if (changedProviders) restartFlags?.mark('assistant', 'Tạo ảnh');
         log(req, 'media_engines', '');
         res.json({ ok: true, ...mediaEngines.view() });
       } catch (err) { fail(res, err, 'Chưa lưu được — thử lại.'); }

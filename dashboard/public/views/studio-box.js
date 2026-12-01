@@ -41,10 +41,10 @@ export function quotaSummary(quotaText, defaultQuota) {
   return q.value === null ? `${defaultQuota} lượt/người/ngày (mặc định)` : `${q.value} lượt/người/ngày`;
 }
 
-const MEDIA_FIELDS = [['imageQuota', 'image', 'Số ảnh AI mỗi người mỗi ngày'], ['videoQuota', 'video', 'Số video AI mỗi người mỗi ngày']];
+const MEDIA_FIELDS = [['imageQuota', 'image', 'Số ảnh AI mỗi người mỗi ngày']];
 
 export function StudioBox({ id, studio, features, onChange, disabled = false, quota, onQuota, defaultQuota, quotaError, quotaHint, note, policy,
-  media = null, onMedia = null, mediaDefaults = { image: 5, video: 1 }, mediaErrors = {} }) {
+  media = null, onMedia = null, mediaDefaults = { image: 5 }, mediaErrors = {} }) {
   if (!features?.length || !studioComplete(studio, features)) return null;
   // Gập sẵn để khung sửa gọn; dòng tóm tắt đã đủ "a/b đang bật" (và số lượt ở nhóm).
   return html`<details class="perm-box studio-box">

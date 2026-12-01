@@ -1,17 +1,17 @@
-// Tạo ảnh & video (Khoá API & Model, chỉ Quản trị): một khoá Stali cho ảnh + video; nguồn vẽ ảnh Stali / 9router /
-// ChatGPT xếp ưu tiên (bật/tắt, đổi model, Thử, Vẽ thử) — lỗi thì bot tự sang nguồn bật kế; video Stali (model, độ dài).
+// Tạo ảnh (Khoá API & Model, chỉ Quản trị): khoá 2Anh AI; nguồn vẽ ảnh 2Anh AI / 9router / ChatGPT xếp ưu tiên
+// (bật/tắt, đổi model, Thử, Vẽ thử) — lỗi thì bot tự sang nguồn bật kế. Bot không tạo video AI.
 import { useEffect, useState } from '../vendor/hooks.mjs';
 import { api } from '../api.js';
 import { html, Icon, Live, Spinner } from '../ui.js';
 import { KeyDialog, resultText } from './ai.js';
 
-const LABELS = { stali: 'Stali', '9router': '9router', codex: 'ChatGPT (Codex)' };
+const KEY = 'SHOP_2ANH_API_KEY';
+const LABELS = { '2anh': '2Anh AI', '9router': '9router', codex: 'ChatGPT (Codex)' };
 const NOTES = {
-  stali: 'GPT Image 2 — 1.000đ/ảnh, sửa ảnh theo ảnh mẫu.',
+  '2anh': 'GPT Image 2 qua API 2Anh AI — vẽ ảnh, sửa ảnh theo ảnh mẫu.',
   '9router': 'Model ảnh qua cổng AI của bot (9router).',
   codex: 'Ảnh qua tài khoản ChatGPT đã đăng nhập trên máy chủ.',
 };
-const vnd = (n) => `${new Intl.NumberFormat('vi-VN').format(n)}đ`;
 
 /** Nguồn hiện trên trang: ChatGPT chỉ hiện ở máy đã đăng nhập Codex (hoặc đang bật sẵn). */
 export function visibleEngines(engines, ready) {
@@ -36,7 +36,7 @@ export function engineRoles(engines, ready) {
   let n = 0;
   return Object.fromEntries(visibleEngines(engines, ready).map((e) => {
     if (!e.enabled) return [e.id, { kind: 'idle', text: 'Đang tắt' }];
-    if (!ready[e.id]) return [e.id, { kind: 'warn', text: e.id === 'stali' ? 'Chưa có khoá' : 'Chưa sẵn sàng' }];
+    if (!ready[e.id]) return [e.id, { kind: 'warn', text: e.id === '2anh' ? 'Chưa có khoá' : 'Chưa sẵn sàng' }];
     n += 1;
     return [e.id, n === 1 ? { kind: 'ok', text: 'Đang dùng' } : { kind: 'idle', text: `Dự phòng ${n - 1}` }];
   }));
@@ -50,7 +50,7 @@ export function Media({ onRestart }) {
   const [results, setResults] = useState({});
   const [edit, setEdit] = useState(null);      // { id, value, options }
   const [msg, setMsg] = useState({});
-  const loadKey = () => api('/api/admin/ai/keys').then((r) => setKeyRow(r.keys.find((k) => k.key === 'STALI_API_KEY') || null)).catch(() => {});
+  const loadKey = () => api('/api/admin/ai/keys').then((r) => setKeyRow(r.keys.find((k) => k.key === KEY) || null)).catch(() => {});
   useEffect(() => { api('/api/admin/ai/media').then(setData).catch((e) => setMsg({ error: e.message })); loadKey(); }, []);
 
   async function save(settings, okText) {
@@ -66,28 +66,25 @@ export function Media({ onRestart }) {
     try { const r = await api(`/api/admin/ai/media/models/${encodeURIComponent(e.id)}`); setEdit((cur) => (cur?.id === e.id ? { ...cur, options: r.models } : cur)); } catch { /* gõ tay vẫn được */ }
   }
   if (!data) return html`<${Live} error=${msg.error} />${msg.error ? null : html`<${Spinner} />`}`;
-  const { settings, ready, refLink, videoModels } = data;
+  const { settings, ready, refLink } = data;
   const engines = settings.image.engines;
   const shown = visibleEngines(engines, ready);
   const roles = engineRoles(engines, ready);
   const setEngines = (next, text) => save({ ...settings, image: { engines: next } }, text);
   const patch = (id, change) => engines.map((e) => (e.id === id ? { ...e, ...change } : e));
-  const video = settings.video;
-  const vm = videoModels[video.model];
-  const setVideo = (change, text) => save({ ...settings, video: { ...video, ...change } }, text);
   const disabled = busy !== '';
 
   return html`<${Live} error=${msg.error} ok=${msg.ok} />
     <section class="media-key">
-      <h3>Khoá Stali — một khoá cho cả ảnh và video</h3>
-      <p class="small">Chỉ cần dán khoá Stali là bot <strong>tạo ảnh, sửa ảnh theo ảnh mẫu và tạo video</strong> được ngay. Ảnh 1.000đ/ảnh, video từ 2.200đ.</p>
+      <h3>Khoá 2Anh AI — để bot vẽ ảnh</h3>
+      <p class="small">Dán khoá 2Anh AI là bot <strong>vẽ ảnh và sửa ảnh theo ảnh mẫu</strong> được ngay.</p>
       <div class="media-key-row">
         <span class=${`badge ${keyRow?.set ? 'badge-ok' : 'badge-idle'}`}>${keyRow?.set ? `Đã đặt ${keyRow.hint}` : 'Chưa có khoá'}</span>
-        ${keyRow ? html`<button type="button" class="btn btn-primary btn-sm" onClick=${() => setDialog(true)}>${keyRow.set ? 'Quản lý khoá' : 'Dán khoá Stali'}</button>` : null}
-        ${keyRow?.set ? html`<button type="button" class="btn btn-secondary btn-sm" disabled=${disabled} onClick=${() => run('key', '/api/admin/ai/media/test', { kind: 'image', engine: 'stali' })}>${busy === 'key' ? 'Đang kiểm…' : 'Kiểm tra'}</button>` : null}
+        ${keyRow ? html`<button type="button" class="btn btn-primary btn-sm" onClick=${() => setDialog(true)}>${keyRow.set ? 'Quản lý khoá' : 'Dán khoá 2Anh AI'}</button>` : null}
+        ${keyRow?.set ? html`<button type="button" class="btn btn-secondary btn-sm" disabled=${disabled} onClick=${() => run('key', '/api/admin/ai/media/test', { kind: 'image', engine: '2anh' })}>${busy === 'key' ? 'Đang kiểm…' : 'Kiểm tra'}</button>` : null}
       </div>
       ${results.key ? html`<p class=${`ai-result ${results.key.ok ? 'is-ok' : 'is-bad'}`} role="status">${resultText(results.key)}</p>` : null}
-      ${keyRow?.set ? null : html`<p class="small">Chưa có khoá? <a href=${refLink} target="_blank" rel="noopener">Đăng ký Stali</a> → nạp tiền → vào <em>Dashboard › Keys</em> tạo khoá (dạng <span class="mono">sk-stali-…</span>) → bấm "Dán khoá Stali" ở trên.</p>`}
+      ${keyRow?.set ? null : html`<p class="small">Chưa có khoá? Vào <a href=${refLink} target="_blank" rel="noopener">shop 2Anh AI</a> mua gói và tạo khoá → bấm "Dán khoá 2Anh AI" ở trên.</p>`}
     </section>
 
     <h3>Nguồn vẽ ảnh</h3>
@@ -106,7 +103,7 @@ export function Media({ onRestart }) {
         ${e.id === 'codex' ? null : html`<button type="button" class="btn btn-secondary btn-sm" disabled=${disabled} onClick=${() => openEdit(e)}>Đổi model</button>`}
         <button type="button" class="btn btn-secondary btn-sm" disabled=${disabled} onClick=${() => run(e.id, '/api/admin/ai/media/test', { kind: 'image', engine: e.id })}>${busy === e.id ? 'Đang thử…' : 'Thử'}</button>
         ${e.id === 'codex' ? null : html`<button type="button" class="btn btn-secondary btn-sm" disabled=${disabled || !ready[e.id]}
-          onClick=${() => confirm(e.id === 'stali' ? 'Vẽ thử một ảnh bằng Stali (trừ 1.000đ)?' : 'Vẽ thử một ảnh bằng 9router?') && run(`draw-${e.id}`, '/api/admin/ai/media/draw', { engine: e.id })}>${busy === `draw-${e.id}` ? 'Đang vẽ…' : 'Vẽ thử'}</button>`}
+          onClick=${() => confirm(`Vẽ thử một ảnh bằng ${LABELS[e.id]} (tính tiền như một ảnh thật)?`) && run(`draw-${e.id}`, '/api/admin/ai/media/draw', { engine: e.id })}>${busy === `draw-${e.id}` ? 'Đang vẽ…' : 'Vẽ thử'}</button>`}
       </span>
       ${edit?.id === e.id ? html`<form class="media-edit row-full" onSubmit=${(ev) => { ev.preventDefault(); const v = edit.value.trim(); setEdit(null); if (v && v !== e.model) setEngines(patch(e.id, { model: v }), `Đã đổi model ${LABELS[e.id]} sang ${v}.`); }}>
         <label class="sr-only" for=${`m-${e.id}`}>Model ${LABELS[e.id]}</label>
@@ -121,26 +118,8 @@ export function Media({ onRestart }) {
         ${results[`draw-${e.id}`].image ? html`<img class="media-preview" src=${results[`draw-${e.id}`].image} alt="Ảnh vẽ thử" />` : null}</div>` : null}
     </li>`)}</ol>
 
-    <h3>Tạo video (Stali)</h3>
-    <div class="gen-video">
-      <label class="rs-toggle"><input type="checkbox" checked=${video.enabled} disabled=${disabled} onChange=${(ev) => setVideo({ enabled: ev.currentTarget.checked }, ev.currentTarget.checked ? 'Đã bật tạo video.' : 'Đã tắt tạo video.')} />
-        <span>Cho bot tạo video khi chủ nhân nhờ <small class="muted">— từ mô tả, hoặc lấy ảnh gửi kèm làm khung hình đầu. Video thường mất 2–20 phút — bot trả lời ngay, xong thì tự gửi video vào đúng cuộc trò chuyện.</small></span></label>
-      <div class="gen-video-row">
-        <label class="field"><span>Model</span>
-          <select value=${video.model} disabled=${disabled || !video.enabled} onChange=${(ev) => setVideo({ model: ev.currentTarget.value }, 'Đã đổi model video.')}>
-            ${Object.entries(videoModels).map(([id, m]) => html`<option key=${id} value=${id}>${m.label} — từ ${vnd(m.price[m.seconds[0]])}</option>`)}
-          </select></label>
-        <label class="field"><span>Độ dài mặc định</span>
-          <select value=${String(video.seconds)} disabled=${disabled || !video.enabled} onChange=${(ev) => setVideo({ seconds: Number(ev.currentTarget.value) }, 'Đã đổi độ dài video.')}>
-            ${vm.seconds.map((s) => html`<option key=${s} value=${String(s)}>${s} giây — ${vnd(vm.price[s])}</option>`)}
-          </select></label>
-        <button type="button" class="btn btn-secondary btn-sm" disabled=${disabled || !ready.stali} onClick=${() => run('video', '/api/admin/ai/media/test', { kind: 'video' })}>${busy === 'video' ? 'Đang thử…' : 'Thử'}</button>
-      </div>
-      ${ready.stali ? null : html`<p class="muted small">Cần khoá Stali ở trên để tạo video.</p>`}
-      ${results.video ? html`<p class=${`ai-result ${results.video.ok ? 'is-ok' : 'is-bad'}`} role="status">${resultText(results.video)}</p>` : null}
-    </div>
-    <p class="muted small"><${Icon} name="info" size=${14} /> Chỉ chủ nhân (và người được cấp quyền) nhờ được vẽ ảnh, tạo video — vì tốn tiền. Đổi nguồn hay model có hiệu lực ngay; lần đầu bật cần khởi động lại trợ lý.</p>
+    <p class="muted small"><${Icon} name="info" size=${14} /> Chỉ chủ nhân (và người được cấp quyền) nhờ được vẽ ảnh — vì tốn tiền. Đổi nguồn hay model có hiệu lực ngay; lần đầu bật cần khởi động lại trợ lý.</p>
     ${dialog && keyRow ? html`<${KeyDialog} row=${keyRow} available=${[]} onClose=${() => setDialog(false)}
-      onSaved=${(r, text, keepOpen) => { setKeyRow(r.keys?.find((k) => k.key === 'STALI_API_KEY') || keyRow); if (!keepOpen) setDialog(false); setMsg({ ok: text }); onRestart();
+      onSaved=${(r, text, keepOpen) => { setKeyRow(r.keys?.find((k) => k.key === KEY) || keyRow); if (!keepOpen) setDialog(false); setMsg({ ok: text }); onRestart();
         api('/api/admin/ai/media').then(setData).catch(() => {}); }} />` : null}`;
 }

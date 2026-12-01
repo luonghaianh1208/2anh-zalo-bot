@@ -1,18 +1,18 @@
-"""Nguồn tạo ảnh và video (dashboard › Khoá API & Model › Tạo ảnh & video).
+"""Nguồn vẽ ảnh AI (dashboard › Khoá API & Model › Tạo ảnh).
 
-Ảnh: danh sách nguồn xếp ưu tiên — ``stali`` (Stali API, req/gpt-image-2), ``9router`` (cổng AI của bot, model tuỳ
+Danh sách nguồn xếp ưu tiên — ``2anh`` (API shop 2Anh AI, eco-gpt-image-2), ``9router`` (cổng AI của bot, model tuỳ
 chọn), ``codex`` (ChatGPT qua đăng nhập Codex của Hermes). Nguồn tắt hoặc chưa sẵn sàng (thiếu khoá) bị bỏ qua; nguồn
 lỗi thì thử nguồn bật kế tiếp. Dùng chung cho công cụ ``image_generate`` (provider ``2anh``) và ảnh AI của 2Anh Studio.
-
-Video: Stali ``/v1/videos`` (Seedance/Veo/Omni) — provider ``stali`` của ``video_generate``.
+Bot không tạo video AI.
 
 Cài đặt ở ``<HERMES_HOME>/zalo/media-engines.json`` (dashboard ghi, đọc lại theo mtime — đổi là áp dụng ngay):
 
-    {"image": {"engines": [{"id": "stali", "enabled": true, "model": "req/gpt-image-2"}, ...]},
-     "video": {"enabled": true, "model": "seedance-2.0-fast", "seconds": 5}}
+    {"image": {"engines": [{"id": "2anh", "enabled": true, "model": "eco-gpt-image-2"}, ...]}}
 
-Khoá: ``STALI_API_KEY`` (Stali), ``ANH_AI_KEY`` hoặc ``model.api_key`` (9router) — đọc qua kho khoá (đổi khoá có hiệu lực
-ngay, khoá dự phòng tự đổi khi lỗi). Lỗi trả về không bao giờ chứa khoá.
+Cài đặt cũ có nguồn ``stali`` (đã bỏ) được đổi thành ``2anh`` ở đúng vị trí, giữ bật/tắt.
+
+Khoá: ``SHOP_2ANH_API_KEY`` (2Anh AI), ``ANH_AI_KEY`` hoặc ``model.api_key`` (9router) — đọc qua kho khoá (đổi khoá có
+hiệu lực ngay, khoá dự phòng tự đổi khi lỗi). Lỗi trả về không bao giờ chứa khoá.
 """
 
 from __future__ import annotations
@@ -29,38 +29,14 @@ from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
-IMAGE_ENGINES = ("stali", "9router", "codex")
-ENGINE_LABELS = {"stali": "Stali", "9router": "9router", "codex": "ChatGPT"}
-DEFAULT_MODELS = {"stali": "req/gpt-image-2", "9router": "ag/gemini-3.1-flash-image", "codex": "gpt-image-2-medium"}
-STALI_URL = "https://api.stali.vn/v1"
+IMAGE_ENGINES = ("2anh", "9router", "codex")
+ENGINE_LABELS = {"2anh": "2Anh AI", "9router": "9router", "codex": "ChatGPT"}
+DEFAULT_MODELS = {"2anh": "eco-gpt-image-2", "9router": "ag/gemini-3.1-flash-image", "codex": "gpt-image-2-medium"}
+LEGACY_ENGINES = {"stali": "2anh"}   # nguồn đã bỏ → nguồn thay ở đúng vị trí ưu tiên
+SHOP_URL = "https://api.2anhaieducation.pro.vn/v1"
 NINEROUTER_URL = "http://127.0.0.1:20128/v1"
-# Model video Stali → độ dài cho phép (giây). Giá xem dashboard.
-VIDEO_MODELS: Dict[str, Tuple[int, ...]] = {
-    "seedance-2.0-fast": (5, 10, 15),
-    "seedance-2.5": (5, 10, 15, 20, 25, 30),
-    "veo-3.1": (4, 6, 8),
-    "google-omni-flash": (5, 10),
-}
-VIDEO_ASPECTS = ("9:16", "16:9", "1:1", "3:4", "4:3", "21:9")
-# Stali nhận khung hình qua ``size`` (gửi ``aspect_ratio`` bị từ chối 400 "chưa phù hợp với model"). Veo/Omni chỉ có
-# khung dọc/ngang; Seedance có thêm vuông, 3:4, 4:3, 21:9.
-VIDEO_SIZES = {"9:16": "720x1280", "16:9": "1280x720", "1:1": "1024x1024", "3:4": "768x1024", "4:3": "1024x768",
-               "21:9": "1680x720"}
-SEEDANCE_ONLY_SIZES = {"1:1", "3:4", "4:3", "21:9"}
-
-
-def video_size(model: str, aspect: str) -> Tuple[str, str]:
-    """(tỉ lệ thực dùng, size gửi Stali). Tỉ lệ lạ → dọc 9:16; model không có tỉ lệ đó → dọc/ngang gần nhất."""
-    aspect = aspect if aspect in VIDEO_SIZES else "9:16"
-    if aspect in SEEDANCE_ONLY_SIZES and not model.startswith("seedance"):
-        aspect = "16:9" if aspect in ("4:3", "21:9") else "9:16"
-    return aspect, VIDEO_SIZES[aspect]
-VIDEO_REFS = {"seedance-2.0-fast": 10, "seedance-2.5": 10, "veo-3.1": 3, "google-omni-flash": 3}
-DEFAULT_VIDEO = {"enabled": True, "model": "seedance-2.0-fast", "seconds": 5}
 SIZES = {"landscape": "1536x1024", "square": "1024x1024", "portrait": "1024x1536"}
 IMAGE_TIMEOUT = 300
-VIDEO_TIMEOUT = 15 * 60
-VIDEO_POLL = 5
 MAX_REFS = 4
 MAX_REF_BYTES = 20 * 1024 * 1024
 MAX_IMAGE_BYTES = 25 * 1024 * 1024
@@ -94,31 +70,23 @@ def status_file() -> Path:
 
 
 def normalize(raw: Any) -> Dict[str, Any]:
-    """Cài đặt hợp lệ: đủ 3 nguồn ảnh (thiếu thì thêm cuối, bật), model chuỗi ngắn; video model/độ dài hợp lệ."""
+    """Cài đặt hợp lệ: đủ 3 nguồn ảnh (thiếu thì thêm cuối, bật), model chuỗi ngắn. Nguồn cũ ``stali`` → ``2anh``
+    (giữ vị trí, bật/tắt; model về mặc định vì tên model Stali không dùng được ở 2Anh)."""
     src = raw if isinstance(raw, dict) else {}
     image = src.get("image") if isinstance(src.get("image"), dict) else {}
     engines: List[Dict[str, Any]] = []
     for e in image.get("engines") or []:
-        if not isinstance(e, dict) or e.get("id") not in IMAGE_ENGINES or any(x["id"] == e["id"] for x in engines):
+        if not isinstance(e, dict):
             continue
-        model = str(e.get("model") or "").strip()[:120] or DEFAULT_MODELS[e["id"]]
-        engines.append({"id": e["id"], "enabled": e.get("enabled") is not False, "model": model})
+        eid, legacy = LEGACY_ENGINES.get(e.get("id"), e.get("id")), e.get("id") in LEGACY_ENGINES
+        if eid not in IMAGE_ENGINES or any(x["id"] == eid for x in engines):
+            continue
+        model = "" if legacy else str(e.get("model") or "").strip()[:120]
+        engines.append({"id": eid, "enabled": e.get("enabled") is not False, "model": model or DEFAULT_MODELS[eid]})
     for eid in IMAGE_ENGINES:
         if not any(x["id"] == eid for x in engines):
             engines.append({"id": eid, "enabled": True, "model": DEFAULT_MODELS[eid]})
-    video = src.get("video") if isinstance(src.get("video"), dict) else {}
-    vmodel = video.get("model") if video.get("model") in VIDEO_MODELS else DEFAULT_VIDEO["model"]
-    try:
-        seconds = int(video.get("seconds") or DEFAULT_VIDEO["seconds"])
-    except (TypeError, ValueError):
-        seconds = DEFAULT_VIDEO["seconds"]
-    return {"image": {"engines": engines},
-            "video": {"enabled": video.get("enabled") is not False, "model": vmodel, "seconds": fit_seconds(vmodel, seconds)}}
-
-
-def fit_seconds(model: str, seconds: int) -> int:
-    allowed = VIDEO_MODELS.get(model) or VIDEO_MODELS[DEFAULT_VIDEO["model"]]
-    return min(allowed, key=lambda s: (abs(s - seconds), s))
+    return {"image": {"engines": engines}}
 
 
 def settings() -> Dict[str, Any]:
@@ -167,8 +135,8 @@ def _model_conf() -> Dict[str, Any]:
         return {}
 
 
-def stali_target() -> Tuple[str, str]:
-    return (_setting("STALI_BASE_URL") or STALI_URL).rstrip("/"), _setting("STALI_API_KEY")
+def shop_target() -> Tuple[str, str]:
+    return (_setting("SHOP_2ANH_BASE_URL") or SHOP_URL).rstrip("/"), _setting("SHOP_2ANH_API_KEY")
 
 
 def router_target() -> Tuple[str, str]:
@@ -200,8 +168,8 @@ def codex_available() -> bool:
 
 
 def ready(engine_id: str) -> bool:
-    if engine_id == "stali":
-        return bool(stali_target()[1])
+    if engine_id == "2anh":
+        return bool(shop_target()[1])
     if engine_id == "9router":
         return bool(router_target()[0])
     if engine_id == "codex":
@@ -307,10 +275,10 @@ def _aspect_of(size: str) -> str:
 
 def draw_with(engine: Dict[str, Any], prompt: str, size: str, refs: List[str]) -> bytes:
     eid, model = engine["id"], engine["model"]
-    if eid == "stali":
-        base, key = stali_target()
+    if eid == "2anh":
+        base, key = shop_target()
         if not key:
-            raise EngineError("chưa đặt khoá Stali")
+            raise EngineError("chưa đặt khoá 2Anh AI")
         return _openai_image(base, key, model, prompt, size, refs)
     if eid == "9router":
         base, key = router_target()
@@ -347,7 +315,7 @@ def _ai_event(kind: str, **kw) -> None:
 
 def draw(prompt: str, *, size: Optional[str] = None, aspect: str = "square",
          refs: Optional[List[str]] = None) -> Dict[str, Any]:
-    """Vẽ theo thứ tự ưu tiên: {data, engine, model, fallbacks: ["Stali: lỗi 402 …"]}. Hết nguồn thì EngineError."""
+    """Vẽ theo thứ tự ưu tiên: {data, engine, model, fallbacks: ["2Anh AI: lỗi 402 …"]}. Hết nguồn thì EngineError."""
     text = " ".join(str(prompt or "").split())
     if not text:
         raise EngineError("cần mô tả ảnh")
@@ -355,7 +323,7 @@ def draw(prompt: str, *, size: Optional[str] = None, aspect: str = "square",
     refs = [r for r in (refs or []) if isinstance(r, str) and r.strip()]
     engines = active_image_engines()
     if not engines:
-        raise EngineError("chưa có nguồn vẽ ảnh nào bật và sẵn sàng — vào dashboard › Khoá API & Model › Tạo ảnh & video")
+        raise EngineError("chưa có nguồn vẽ ảnh nào bật và sẵn sàng — vào dashboard › Khoá API & Model › Tạo ảnh")
     failed: List[str] = []
     for engine in engines:
         try:
@@ -374,98 +342,7 @@ def draw(prompt: str, *, size: Optional[str] = None, aspect: str = "square",
     raise EngineError("không nguồn nào vẽ được — " + "; ".join(failed))
 
 
-# -- video ----------------------------------------------------------------------------------------------------------
-
-def _stali_call(method: str, path: str, **kw):
-    import requests
-
-    base, key = stali_target()
-    try:
-        return requests.request(method, base + path, timeout=120,
-                                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"}, **kw)
-    except Exception as exc:
-        raise EngineError(f"không gọi được Stali ({type(exc).__name__})") from None
-
-
-def _json(resp) -> Any:
-    try:
-        return resp.json()
-    except ValueError:
-        return None
-
-
-def submit_video(prompt: str, *, model: Optional[str] = None, seconds: Optional[int] = None, aspect: str = "",
-                 refs: Optional[List[str]] = None) -> Dict[str, Any]:
-    """Gửi yêu cầu tạo video (Stali trừ tiền ở bước này) → {id, model, seconds, aspect, status, payload}."""
-    conf = settings()["video"]
-    if not conf["enabled"]:
-        raise EngineError("tạo video đang tắt trong dashboard")
-    if not stali_target()[1]:
-        raise EngineError("chưa đặt khoá Stali")
-    model = model if model in VIDEO_MODELS else conf["model"]
-    seconds = fit_seconds(model, int(seconds or conf["seconds"]))
-    aspect, size = video_size(model, aspect)
-    # Chuẩn OpenAI Videos: ``seconds`` là CHUỖI — gửi số kèm ``size`` bị Stali từ chối 400.
-    body: Dict[str, Any] = {"model": model, "prompt": " ".join(str(prompt or "").split()), "seconds": str(seconds), "size": size}
-    if not body["prompt"]:
-        raise EngineError("cần mô tả video")
-    refs = [r for r in (refs or []) if isinstance(r, str) and r.strip()][:VIDEO_REFS.get(model, 3)]
-    if refs:
-        images = [image_field(r) for r in refs]
-        body["input_reference"] = images[0] if len(images) == 1 else images
-    resp = _stali_call("POST", "/videos", json=body)
-    payload = _json(resp)
-    if resp.status_code != 200 or not isinstance(payload, dict) or not payload.get("id"):
-        raise EngineError(http_error(resp.status_code, payload, (resp.text or "")[:200]) if resp.status_code != 200
-                          else "Stali không trả mã việc")
-    return {"id": str(payload["id"]), "model": model, "seconds": seconds, "aspect": aspect,
-            "status": str(payload.get("status") or ""), "payload": payload}
-
-
-def wait_video(job: Dict[str, Any], *, timeout: int = VIDEO_TIMEOUT, sleep=time.sleep, clock=time.monotonic) -> bytes:
-    """Chờ việc video xong rồi tải MP4 (không trừ thêm tiền)."""
-    vid = job["id"]
-    payload = job.get("payload") or {}
-    status = job.get("status") or ""
-    deadline = clock() + timeout
-    while status != "completed":
-        if status in ("failed", "cancelled", "canceled", "expired"):
-            err = payload.get("error") if isinstance(payload, dict) else None
-            msg = (err.get("message") if isinstance(err, dict) else err) or status
-            raise EngineError(f"Stali không tạo được video: {str(msg)[:200]}")
-        if clock() > deadline:
-            raise EngineError(f"chờ video quá {timeout // 60} phút (mã việc {vid})")
-        sleep(VIDEO_POLL)
-        resp = _stali_call("GET", f"/videos/{vid}")
-        payload = _json(resp) or {}
-        if resp.status_code != 200:
-            raise EngineError(http_error(resp.status_code, payload))
-        status = str(payload.get("status") or "")
-    resp = _stali_call("GET", f"/videos/{vid}/content")
-    if resp.status_code != 200 or not resp.content:
-        raise EngineError(http_error(resp.status_code, _json(resp)) if resp.status_code != 200 else "video rỗng")
-    return resp.content
-
-
-def make_video(prompt: str, *, model: Optional[str] = None, seconds: Optional[int] = None, aspect: str = "",
-               refs: Optional[List[str]] = None, sleep=time.sleep, clock=time.monotonic) -> Dict[str, Any]:
-    """Tạo video và chờ tới khi xong (ngoài Zalo: CLI, cron). Trả {data, model, seconds, id, aspect}."""
-    job = submit_video(prompt, model=model, seconds=seconds, aspect=aspect, refs=refs)
-    try:
-        data = wait_video(job, sleep=sleep, clock=clock)
-    except Exception:
-        _ai_event("video", engine="stali", model=job["model"], seconds=job["seconds"], ok=False, turn=_zalo_turn())
-        raise
-    _ai_event("video", engine="stali", model=job["model"], seconds=job["seconds"], turn=_zalo_turn())
-    return {"data": data, "model": job["model"], "seconds": job["seconds"], "id": job["id"], "aspect": job["aspect"]}
-
-
-# -- video chạy nền trong Zalo: trả lời ngay, xong thì tự gửi vào đúng cuộc trò chuyện ----------------------------------
-
-BACKGROUND_TIMEOUT = 60 * 60
-MAX_BACKGROUND = 3
-_background: Dict[str, Dict[str, Any]] = {}
-
+# -- ghi sổ theo lượt Zalo ---------------------------------------------------------------------------------------
 
 def _zalo_turn() -> Dict[str, Any]:
     try:
@@ -477,7 +354,8 @@ def _zalo_turn() -> Dict[str, Any]:
 
 
 def _send_to_turn(turn: Dict[str, Any], payload: Dict[str, Any]) -> bool:
-    """Gửi bằng danh tính của lượt đã nhờ (như xưởng Studio) — kết nối Zalo vẫn kiểm đúng hội thoại."""
+    """Gửi vào đúng cuộc trò chuyện của lượt đã nhờ, từ luồng nền (sửa/ghép video — tools.zalo_video_edit) — bằng danh
+    tính của lượt đó như xưởng Studio, nên kết nối Zalo vẫn kiểm đúng hội thoại."""
     import asyncio
 
     from .tools import THREAD_GROUP, THREAD_USER, _TURN, _invoke
@@ -497,35 +375,6 @@ def _send_to_turn(turn: Dict[str, Any], payload: Dict[str, Any]) -> bool:
         return False
 
 
-def _finish_in_background(turn: Dict[str, Any], job: Dict[str, Any], prompt: str, save, wait=wait_video, send=_send_to_turn) -> None:
-    try:
-        try:
-            data = wait(job, timeout=BACKGROUND_TIMEOUT)
-        except Exception:
-            _ai_event("video", engine="stali", model=job["model"], seconds=job["seconds"], ok=False, turn=turn)
-            raise
-        _ai_event("video", engine="stali", model=job["model"], seconds=job["seconds"], turn=turn)
-        path = save(data, prefix=f"stali_{job['model']}")
-        caption = f"🎬 Video {job['seconds']} giây: {prompt[:150]}"
-        if not send(turn, {"msg": caption, "attachments": [str(path)]}):
-            send(turn, {"msg": "Video đã tạo xong nhưng chưa gửi được vào đây — chủ nhân xem lại kết nối Zalo giúp em nhé."})
-        logger.info("[zalo] video %s đã xong và gửi vào %s", job["id"], turn.get("thread_id"))
-    except EngineError as exc:
-        logger.warning("[zalo] video %s lỗi — %s", job["id"], exc)
-        send(turn, {"msg": f"Chưa tạo được video ({exc})."})
-    except Exception:
-        logger.warning("[zalo] video %s lỗi", job["id"], exc_info=True)
-        send(turn, {"msg": "Chưa tạo được video do lỗi trong lúc chờ kết quả."})
-    finally:
-        _background.pop(job["id"], None)
-
-
-def start_background(turn: Dict[str, Any], job: Dict[str, Any], prompt: str, save) -> None:
-    _background[job["id"]] = {"thread_id": turn.get("thread_id"), "since": time.time()}
-    threading.Thread(target=_finish_in_background, args=(turn, job, prompt, save), daemon=True,
-                     name=f"zalo-video-{job['id'][-6:]}").start()
-
-
 # -- provider cho Hermes ----------------------------------------------------------------------------------------------
 
 def make_image_provider():
@@ -540,7 +389,7 @@ def make_image_provider():
 
         @property
         def display_name(self) -> str:
-            return "2Anh (Stali / 9router / ChatGPT)"
+            return "2Anh (2Anh AI / 9router / ChatGPT)"
 
         def is_available(self) -> bool:
             return bool(active_image_engines())
@@ -577,70 +426,8 @@ def make_image_provider():
     return RouterImageGenProvider()
 
 
-def make_video_provider():
-    from agent.video_gen_provider import VideoGenProvider, error_response, save_bytes_video, success_response
-
-    class StaliVideoGenProvider(VideoGenProvider):
-        @property
-        def name(self) -> str:
-            return "stali"
-
-        @property
-        def display_name(self) -> str:
-            return "Stali API"
-
-        def is_available(self) -> bool:
-            return settings()["video"]["enabled"] and bool(stali_target()[1])
-
-        def list_models(self) -> List[Dict[str, Any]]:
-            return [{"id": m, "display": m} for m in VIDEO_MODELS]
-
-        def default_model(self) -> Optional[str]:
-            return settings()["video"]["model"]
-
-        def capabilities(self) -> Dict[str, Any]:
-            return {"modalities": ["text", "image"], "aspect_ratios": list(VIDEO_ASPECTS),
-                    "resolutions": ["720p"], "max_duration": 30, "min_duration": 4, "supports_audio": False,
-                    "supports_negative_prompt": False, "max_reference_images": 3}
-
-        def generate(self, prompt: str, *, model: Optional[str] = None, image_url: Optional[str] = None,
-                     reference_image_urls: Optional[List[str]] = None, duration: Optional[int] = None,
-                     aspect_ratio: str = "", **kwargs: Any) -> Dict[str, Any]:
-            refs = ([image_url] if isinstance(image_url, str) and image_url.strip() else [])
-            refs += [r for r in (reference_image_urls or []) if isinstance(r, str)]
-            fail = lambda exc: error_response(error=f"Chưa tạo được video: {exc}", error_type="api_error",  # noqa: E731
-                                              provider="stali", model=str(model or ""), prompt=prompt or "",
-                                              aspect_ratio=aspect_ratio or "")
-            turn = _zalo_turn()
-            if turn:
-                # Trên Zalo: gửi yêu cầu rồi trả lời ngay; video xong (thường 2–20 phút) luồng nền tự gửi vào đây.
-                if len(_background) >= MAX_BACKGROUND:
-                    return fail(f"đang có {len(_background)} video chờ — đợi xong rồi nhờ tiếp")
-                try:
-                    job = submit_video(prompt, model=model, seconds=duration, aspect=aspect_ratio, refs=refs)
-                except EngineError as exc:
-                    return fail(exc)
-                start_background(turn, job, " ".join(str(prompt).split()), save_bytes_video)
-                return {"success": True, "video": None, "status": "dang_tao", "provider": "stali", "model": job["model"],
-                        "duration": job["seconds"], "aspect_ratio": job["aspect"], "prompt": prompt,
-                        "message": (f"Đã gửi yêu cầu tạo video {job['seconds']} giây ({job['model']}). Video thường mất "
-                                    "2–20 phút; khi xong hệ thống TỰ GỬI video vào cuộc trò chuyện này. Hãy báo người "
-                                    "dùng như vậy. KHÔNG gọi lại video_generate, KHÔNG tự gửi tệp.")}
-            try:
-                got = make_video(prompt, model=model, seconds=duration, aspect=aspect_ratio, refs=refs)
-            except EngineError as exc:
-                return fail(exc)
-            path = save_bytes_video(got["data"], prefix=f"stali_{got['model']}")
-            return success_response(video=str(path), model=got["model"], prompt=prompt,
-                                    modality="image" if refs else "text", aspect_ratio=got["aspect"],
-                                    duration=got["seconds"], provider="stali", extra={"task_id": got["id"]})
-
-    return StaliVideoGenProvider()
-
-
 def register(ctx) -> None:
     ctx.register_image_gen_provider(make_image_provider())
-    ctx.register_video_gen_provider(make_video_provider())
     # Dashboard chỉ hiện nguồn ChatGPT ở máy đã đăng nhập Codex: ghi trạng thái sau khi các backend lõi đã nạp xong.
     timer = threading.Timer(30, codex_available)
     timer.daemon = True

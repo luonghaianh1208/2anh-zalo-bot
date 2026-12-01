@@ -1,67 +1,50 @@
 /**
- * Tạo ảnh & video (trang Khoá API & Model, chỉ Quản trị). Ghi `<HERMES_HOME>/zalo/media-engines.json` — plugin
- * zalo_tools/media_engines.py đọc lại theo mtime nên đổi là áp dụng ngay:
- *   - ảnh: nguồn Stali / 9router / ChatGPT (Codex) xếp ưu tiên, bật/tắt từng nguồn, model; lỗi thì sang nguồn bật kế;
- *   - video: Stali (bật/tắt, model, độ dài mặc định).
- * Lưu hoặc đặt khoá Stali thì config.yaml chọn `image_gen.provider: 2anh` + `video_gen.provider: stali`.
- * "Thử" chỉ đọc danh sách model (không tốn tiền); "Vẽ thử" vẽ thật một ảnh (Stali trừ 1.000đ). Khoá không bao giờ ra ngoài.
+ * Tạo ảnh (trang Khoá API & Model, chỉ Quản trị). Ghi `<HERMES_HOME>/zalo/media-engines.json` — plugin
+ * zalo_tools/media_engines.py đọc lại theo mtime nên đổi là áp dụng ngay: nguồn 2Anh AI / 9router / ChatGPT (Codex)
+ * xếp ưu tiên, bật/tắt từng nguồn, model; lỗi thì sang nguồn bật kế. Bot không tạo video AI.
+ * Lưu hoặc đặt khoá 2Anh AI thì config.yaml chọn `image_gen.provider: 2anh`.
+ * Cài đặt cũ có nguồn `stali` (đã bỏ) được đổi thành `2anh` ở đúng vị trí, giữ bật/tắt.
+ * "Thử" chỉ đọc danh sách model (không tốn tiền); "Vẽ thử" vẽ thật một ảnh. Khoá không bao giờ ra ngoài.
  */
 import { join } from 'node:path';
 import { readConfigYaml, editConfigYaml } from './config-yaml.js';
 import { readJson, writeJsonAtomic } from './json-store.js';
 import { readEnvAll } from './env-file.js';
 
-export const STALI_REF = 'https://api.stali.vn/r/EB3F18B729DA';
-export const IMAGE_ENGINES = ['stali', '9router', 'codex'];
-export const ENGINE_LABELS = { stali: 'Stali', '9router': '9router', codex: 'ChatGPT (Codex)' };
-export const DEFAULT_MODELS = { stali: 'req/gpt-image-2', '9router': 'ag/gemini-3.1-flash-image', codex: 'gpt-image-2-medium' };
-// Model video Stali: độ dài cho phép (giây) và giá (đồng) theo tài liệu api.stali.vn/docs.
-export const VIDEO_MODELS = {
-  'seedance-2.0-fast': { label: 'Seedance 2.0 Fast', seconds: [5, 10, 15], price: { 5: 2200, 10: 3700, 15: 5700 } },
-  'seedance-2.5': { label: 'Seedance 2.5', seconds: [5, 10, 15, 20, 25, 30], price: { 5: 2800, 10: 4300, 15: 6300, 20: 9300, 25: 9300, 30: 9300 } },
-  'veo-3.1': { label: 'Veo 3.1', seconds: [4, 6, 8], price: { 4: 2500, 6: 2500, 8: 2500 } },
-  'google-omni-flash': { label: 'Omni Flash', seconds: [5, 10], price: { 5: 3300, 10: 3300 } },
-};
-export const DEFAULT_VIDEO = { enabled: true, model: 'seedance-2.0-fast', seconds: 5 };
+export const SHOP_REF = 'https://shop.2anhaieducation.pro.vn';
+export const IMAGE_ENGINES = ['2anh', '9router', 'codex'];
+export const ENGINE_LABELS = { '2anh': '2Anh AI', '9router': '9router', codex: 'ChatGPT (Codex)' };
+export const DEFAULT_MODELS = { '2anh': 'eco-gpt-image-2', '9router': 'ag/gemini-3.1-flash-image', codex: 'gpt-image-2-medium' };
+const LEGACY_ENGINES = { stali: '2anh' };   // nguồn đã bỏ → nguồn thay ở đúng vị trí ưu tiên
 export const IMAGE_PROVIDER = '2anh';
-export const VIDEO_PROVIDER = 'stali';
-const STALI_URL = 'https://api.stali.vn/v1';
+const SHOP_URL = 'https://api.2anhaieducation.pro.vn/v1';
 const ROUTER_URL = 'http://127.0.0.1:20128/v1';
 const MODEL_RE = /^[A-Za-z0-9._:/@+-]{1,120}$/;
 const DRAW_PROMPT = 'Một bông hoa sen hồng trên mặt hồ buổi sáng, phong cách minh hoạ phẳng, màu tươi sáng';
 
 const err = (statusCode, message) => Object.assign(new Error(message), { statusCode });
-export const fitSeconds = (model, s) => {
-  const allowed = (VIDEO_MODELS[model] || VIDEO_MODELS[DEFAULT_VIDEO.model]).seconds;
-  return [...allowed].sort((a, b) => Math.abs(a - s) - Math.abs(b - s) || a - b)[0];
-};
 
 /** Cài đặt hợp lệ — cùng luật với media_engines.normalize (Python). `strict` → giá trị sai ném 400. */
 export function normalizeMedia(raw, { strict = false } = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const engines = [];
   for (const e of Array.isArray(src.image?.engines) ? src.image.engines : []) {
-    if (!e || !IMAGE_ENGINES.includes(e.id) || engines.some((x) => x.id === e.id)) { if (strict && e && !IMAGE_ENGINES.includes(e.id)) throw err(400, 'Nguồn ảnh không hợp lệ.'); continue; }
-    const model = String(e.model ?? '').trim();
+    const legacy = Boolean(e && Object.hasOwn(LEGACY_ENGINES, e.id));
+    const id = legacy ? LEGACY_ENGINES[e.id] : e?.id;
+    if (!e || !IMAGE_ENGINES.includes(id) || engines.some((x) => x.id === id)) { if (strict && e && !IMAGE_ENGINES.includes(id)) throw err(400, 'Nguồn ảnh không hợp lệ.'); continue; }
+    const model = legacy ? '' : String(e.model ?? '').trim();   // tên model Stali không dùng được ở 2Anh
     if (model && !MODEL_RE.test(model)) { if (strict) throw err(400, 'Tên model chỉ gồm chữ, số và . _ - / : @ +'); }
-    engines.push({ id: e.id, enabled: e.enabled !== false, model: model && MODEL_RE.test(model) ? model : DEFAULT_MODELS[e.id] });
+    engines.push({ id, enabled: e.enabled !== false, model: model && MODEL_RE.test(model) ? model : DEFAULT_MODELS[id] });
   }
   for (const id of IMAGE_ENGINES) if (!engines.some((x) => x.id === id)) engines.push({ id, enabled: true, model: DEFAULT_MODELS[id] });
-  const v = src.video && typeof src.video === 'object' ? src.video : {};
-  if (strict && v.model !== undefined && !VIDEO_MODELS[v.model]) throw err(400, 'Model video không hợp lệ.');
-  const model = VIDEO_MODELS[v.model] ? v.model : DEFAULT_VIDEO.model;
-  const seconds = fitSeconds(model, Number.parseInt(v.seconds, 10) || DEFAULT_VIDEO.seconds);
-  return { image: { engines }, video: { enabled: v.enabled !== false, model, seconds } };
+  return { image: { engines } };
 }
 
-/** config.yaml dùng bộ điều phối ảnh của plugin + video Stali. Trả true nếu vừa đổi (cần khởi động lại trợ lý). */
+/** config.yaml dùng bộ điều phối ảnh của plugin. Trả true nếu vừa đổi (cần khởi động lại trợ lý). */
 export function ensureMediaProviders(configFile) {
   const c = readConfigYaml(configFile);
-  const edits = [];
-  if (String(c?.image_gen?.provider ?? '') !== IMAGE_PROVIDER) edits.push({ path: ['image_gen', 'provider'], value: IMAGE_PROVIDER });
-  if (String(c?.video_gen?.provider ?? '') !== VIDEO_PROVIDER) edits.push({ path: ['video_gen', 'provider'], value: VIDEO_PROVIDER });
-  if (!edits.length) return false;
-  editConfigYaml(configFile, edits);
+  if (String(c?.image_gen?.provider ?? '') === IMAGE_PROVIDER) return false;
+  editConfigYaml(configFile, [{ path: ['image_gen', 'provider'], value: IMAGE_PROVIDER }]);
   return true;
 }
 
@@ -70,7 +53,7 @@ export function createMediaEngines({ hermesHome, configFile, envFile, fetchImpl 
   const statusFile = join(hermesHome, 'zalo', 'media-status.json');
   const env = () => readEnvAll(envFile);
   const modelConf = () => readConfigYaml(configFile)?.model || {};
-  const stali = () => ({ base: String(env().STALI_BASE_URL || STALI_URL).replace(/\/+$/, ''), key: String(env().STALI_API_KEY || '') });
+  const shop = () => ({ base: String(env().SHOP_2ANH_BASE_URL || SHOP_URL).replace(/\/+$/, ''), key: String(env().SHOP_2ANH_API_KEY || '') });
   const router = () => {
     const e = env(); const m = modelConf();
     return { base: String(e.ZALO_STUDIO_IMAGE_URL || e.ANH_AI_URL || m.base_url || ROUTER_URL).replace(/\/+$/, ''), key: String(e.ANH_AI_KEY || m.api_key || '') };
@@ -97,7 +80,7 @@ export function createMediaEngines({ hermesHome, configFile, envFile, fetchImpl 
   const why = (status) => (status === 401 || status === 403 ? 'Khoá sai hoặc đã bị thu hồi.' : status === 402 ? 'Hết số dư ví — nạp thêm.'
     : status === 429 ? 'Đang bị giới hạn lượt — thử lại sau.' : status === 404 ? 'Sai địa chỉ cổng.' : `Dịch vụ trả lỗi ${status}.`);
   function target(engine) {
-    if (engine === 'stali') { const t = stali(); if (!t.key) throw err(409, 'Chưa đặt khoá Stali.'); return t; }
+    if (engine === '2anh') { const t = shop(); if (!t.key) throw err(409, 'Chưa đặt khoá 2Anh AI.'); return t; }
     if (engine === '9router') return router();
     throw err(400, 'Nguồn này không kiểm tra từ dashboard được.');
   }
@@ -116,9 +99,9 @@ export function createMediaEngines({ hermesHome, configFile, envFile, fetchImpl 
       const s = current();
       const c = readConfigYaml(configFile);
       return {
-        settings: s, refLink: STALI_REF, videoModels: VIDEO_MODELS,
-        ready: { stali: Boolean(stali().key), '9router': Boolean(router().base), codex: codexReady() },
-        active: { image: String(c?.image_gen?.provider ?? '') === IMAGE_PROVIDER, video: String(c?.video_gen?.provider ?? '') === VIDEO_PROVIDER },
+        settings: s, refLink: SHOP_REF,
+        ready: { '2anh': Boolean(shop().key), '9router': Boolean(router().base), codex: codexReady() },
+        active: { image: String(c?.image_gen?.provider ?? '') === IMAGE_PROVIDER },
       };
     },
     /** Lưu cài đặt (đầy đủ) → { changedProviders }. */
@@ -127,20 +110,15 @@ export function createMediaEngines({ hermesHome, configFile, envFile, fetchImpl 
       writeJsonAtomic(file, s);
       return { changedProviders: ensureMediaProviders(configFile) };
     },
-    /** Danh sách model của một nguồn (Stali: chỉ model ảnh). */
+    /** Danh sách model của một nguồn (2Anh AI: chỉ model ảnh). */
     async models(engine) {
       const r = await listModels(engine);
-      return engine === 'stali' ? r.ids.filter((id) => /image/i.test(id)) : r.ids;
+      return engine === '2anh' ? r.ids.filter((id) => /image/i.test(id)) : r.ids;
     },
     /** "Thử": khoá còn dùng được + model có trong danh sách — không vẽ, không tốn tiền. */
     async test(kind, engine) {
       const s = current();
-      if (kind === 'video') {
-        const r = await listModels('stali');
-        if (!r.ok) return r;
-        const m = s.video.model;
-        return { ok: true, ms: r.ms, detail: r.ids.includes(m) ? `Khoá dùng được, có model ${m}.` : `Khoá dùng được, nhưng danh sách chưa thấy ${m} — tạo thử một video để chắc.` };
-      }
+      if (kind !== 'image') throw err(400, 'Chỉ kiểm tra được nguồn vẽ ảnh.');
       if (engine === 'codex') {
         return codexReady() ? { ok: true, ms: 0, detail: 'Máy này đã đăng nhập ChatGPT (Codex).' }
           : { ok: false, ms: 0, detail: 'Máy này chưa đăng nhập ChatGPT (Codex) — đăng nhập bằng lệnh `hermes auth` trên máy chủ.' };

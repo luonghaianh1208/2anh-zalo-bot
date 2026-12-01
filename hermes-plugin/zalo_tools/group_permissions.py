@@ -66,19 +66,19 @@ DM_WHO = ("owners", "list", "everyone")
 # Xưởng tạo sản phẩm (spec §17): 4 nút, nằm cùng ``features`` của mặc định/nhóm/
 # nhắn riêng/từng người. KHÁC 9 nút cũ: thiếu khoá = TẮT, đọc tệp lỗi = TẮT —
 # xưởng dùng tài nguyên AI của chủ bot nên không bao giờ mở vì lỗi.
-STUDIO_FEATURES = ("studioSlides", "studioDocs", "studioExams", "studioVideo", "studioImage", "studioAIVideo")
+STUDIO_FEATURES = ("studioSlides", "studioDocs", "studioExams", "studioVideo", "studioImage")
 STUDIO_LABELS: Dict[str, str] = {
     "studioSlides": "làm slide PowerPoint",
     "studioDocs": "soạn văn bản và giáo án",
     "studioExams": "làm đề thi, SKKN, trò chơi, thí nghiệm ảo",
     "studioVideo": "làm video",
     "studioImage": "vẽ ảnh AI",
-    "studioAIVideo": "tạo video AI",
 }
 # Công cụ của xưởng: một công cụ, nút nào áp tuỳ ``kind`` (xem studio/recipes.py).
-# ``zalo_media`` (vẽ ảnh AI / tạo video AI): nút ``studioImage`` / ``studioAIVideo`` tuỳ ``kind``, hạn mức riêng.
+# ``zalo_media`` (vẽ ảnh AI): nút ``studioImage``, hạn mức riêng. (Tạo video AI đã bỏ — khoá cũ ``studioAIVideo``,
+# ``videoQuota``, ``video`` trong tệp quyền bị bỏ qua.)
 STUDIO_TOOLS = frozenset({"zalo_studio", "zalo_media"})
-MEDIA_FEATURES = frozenset({"studioImage", "studioAIVideo"})
+MEDIA_FEATURES = frozenset({"studioImage"})
 # Chính sách cài đặt (spec §17.6): máy Windows không có hộp cát của hệ điều hành → video (bộ dựng nặng nhất, có
 # mạng) luôn tắt ở đây, bất kể tệp quyền nói gì. Linux chạy không hộp cát cũng vậy — xem video_policy().
 # Dashboard cùng máy hiện ghi chú và khoá nút.
@@ -87,10 +87,9 @@ WINDOWS_VIDEO_NOTE = "Máy chủ Windows không có hộp cát — video tắt"
 PLAIN_VIDEO_NOTE = ("Máy chủ chưa dùng được hộp cát systemd (cần Linux, gateway chạy bằng root, có systemd-run, "
                     "không đặt ZALO_STUDIO_SANDBOX=none) — video tắt")
 DEFAULT_STUDIO_QUOTA = 3
-# Vẽ ảnh AI / tạo video AI: số ảnh, số video mỗi người mỗi ngày — cùng chuỗi lớp với số lượt xưởng.
+# Vẽ ảnh AI: số ảnh mỗi người mỗi ngày — cùng chuỗi lớp với số lượt xưởng.
 DEFAULT_IMAGE_QUOTA = 5
-DEFAULT_VIDEO_QUOTA = 1
-QUOTA_KEYS = ("studioQuota", "imageQuota", "videoQuota")
+QUOTA_KEYS = ("studioQuota", "imageQuota")
 MAX_STUDIO_QUOTA = 50
 
 _lock = threading.Lock()
@@ -150,8 +149,8 @@ def _studio_section(raw: Any) -> Dict[str, Any]:
     """Mục ``studio`` gốc: ``quota`` mặc định mỗi người mỗi ngày, ``people[uid].quota`` riêng từng người."""
     if not isinstance(raw, dict):
         return {}
-    out: Dict[str, Any] = {"people": {}, "imagePeople": {}, "videoPeople": {}}
-    for key in ("quota", "image", "video"):
+    out: Dict[str, Any] = {"people": {}, "imagePeople": {}}
+    for key in ("quota", "image"):
         quota = _quota(raw.get(key))
         if quota is not None:
             out[key] = quota
@@ -163,7 +162,7 @@ def _studio_section(raw: Any) -> Dict[str, Any]:
         if quota is None:
             continue
         out["people"][str(uid)] = quota
-        for key, book in (("image", "imagePeople"), ("video", "videoPeople")):
+        for key, book in (("image", "imagePeople"),):
             own = _quota(entry.get(key))
             if own is not None:
                 out[book][str(uid)] = own
@@ -440,10 +439,9 @@ def _quota_chain(data: Dict[str, Any], uid: str, thread_id: str, is_group: bool,
 
 
 def media_quotas(uid: str, thread_id: str, is_group: bool) -> Dict[str, int]:
-    """Số ảnh AI / video AI mỗi ngày của một người không phải chủ nhân trong hội thoại này."""
+    """Số ảnh AI mỗi ngày của một người không phải chủ nhân trong hội thoại này."""
     data = _load()
-    return {"image": _quota_chain(data, uid, thread_id, is_group, "imageQuota", "image", "imagePeople", DEFAULT_IMAGE_QUOTA),
-            "video": _quota_chain(data, uid, thread_id, is_group, "videoQuota", "video", "videoPeople", DEFAULT_VIDEO_QUOTA)}
+    return {"image": _quota_chain(data, uid, thread_id, is_group, "imageQuota", "image", "imagePeople", DEFAULT_IMAGE_QUOTA)}
 
 
 def studio_settings(uid: str, thread_id: str, is_group: bool) -> Dict[str, Any]:

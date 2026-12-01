@@ -33,7 +33,7 @@ class RecipesTest(unittest.TestCase):
             self.assertTrue(recipe.outputs, kind)
             self.assertTrue(all(o.startswith(".") for o in recipe.outputs), kind)
         for switch in gp.STUDIO_FEATURES:
-            if switch in gp.MEDIA_FEATURES:   # vẽ ảnh / video AI đi qua zalo_media, không qua công thức xưởng
+            if switch in gp.MEDIA_FEATURES:   # vẽ ảnh AI đi qua zalo_media, không qua công thức xưởng
                 self.assertFalse(recipes.kinds_for(switch), switch)
                 continue
             self.assertTrue(recipes.kinds_for(switch), f"nút {switch} chưa có loại nào")
@@ -2270,11 +2270,10 @@ class MediaWaitTest(unittest.IsolatedAsyncioTestCase):
                               "is_owner": True, "text": "vẽ"})
         self.addCleanup(zalo_tools.bind_turn, None)
 
-    async def test_ai_video_needs_style_and_confirmation_first(self):
+    async def test_ai_video_is_gone(self):
         out = json.loads(await zalo_tools.zalo_media({"kind": "video", "prompt": "mèo bay qua cầu vồng"}))
-        self.assertIn("phong cách", out["error"])
-        out = json.loads(await zalo_tools.zalo_media({"kind": "video", "prompt": "mèo bay", "style": "hoạt hình 3D"}))
-        self.assertIn("confirmed=true", out["error"])
+        self.assertFalse(out["success"])
+        self.assertIn("không còn tạo video AI", out["error"])
         self.assertEqual(self.sent, [])
 
     async def test_image_sends_a_wait_message_before_drawing(self):

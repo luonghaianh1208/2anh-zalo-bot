@@ -53,20 +53,24 @@ test('thay / gỡ khoá: luật giá trị chặt, không ghi được khoá h�
   assert.match(readFileSync(configFile, 'utf8'), /default: 2anhPRO/, 'giữ nguyên phần khác');
 });
 
-test('khoá Stali: dán khoá là đủ — trợ lý dùng bộ điều phối ảnh 2anh + video Stali; có link đăng ký; gỡ khoá không đổi config', (t) => {
+test('khoá 2Anh AI: dán khoá là đủ — trợ lý dùng bộ điều phối ảnh 2anh, không đụng video_gen; có link đăng ký; gỡ khoá không đổi config', (t) => {
   const { keys, configFile } = setup(t);
   const conf = () => readConfigYaml(configFile);
-  const row = keys.list().keys.find((r) => r.key === 'STALI_API_KEY');
-  assert.equal(row.set, false, 'hiện sẵn ô khoá Stali');
-  assert.equal(row.signup, 'https://api.stali.vn/r/EB3F18B729DA');
-  assert.equal(keys.needsRestart('STALI_API_KEY'), true);
-  writeFileSync(configFile, `${readFileSync(configFile, 'utf8')}image_gen:\n  model: gpt-image-2-medium\n  provider: openai-codex\n`);
-  keys.set('STALI_API_KEY', 'sk-stali-0123456789abcdef');
+  const row = keys.list().keys.find((r) => r.key === 'SHOP_2ANH_API_KEY');
+  assert.equal(row.set, false, 'hiện sẵn ô khoá 2Anh AI');
+  assert.equal(row.signup, 'https://shop.2anhaieducation.pro.vn');
+  assert.equal(keys.list().keys.some((r) => r.key === 'STALI_API_KEY'), false, 'không còn ô khoá Stali');
+  assert.equal(keys.needsRestart('SHOP_2ANH_API_KEY'), true);
+  writeFileSync(configFile, `${readFileSync(configFile, 'utf8')}image_gen:
+  model: gpt-image-2-medium
+  provider: openai-codex
+`);
+  keys.set('SHOP_2ANH_API_KEY', 'sk-shop-0123456789abcdef');
   assert.equal(conf().image_gen.provider, '2anh');
   assert.equal(conf().image_gen.model, 'gpt-image-2-medium', 'giữ phần khác của image_gen');
-  assert.equal(conf().video_gen.provider, 'stali', 'tạo mục video_gen khi chưa có');
-  keys.set('STALI_API_KEY', '');
-  assert.equal(conf().image_gen.provider, '2anh', 'bộ điều phối tự bỏ qua Stali khi không có khoá');
+  assert.equal(conf().video_gen, undefined, 'không tạo mục video_gen');
+  keys.set('SHOP_2ANH_API_KEY', '');
+  assert.equal(conf().image_gen.provider, '2anh', 'bộ điều phối tự bỏ qua 2Anh AI khi không có khoá');
   assert.equal(conf().model.default, '2anhPRO');
 });
 

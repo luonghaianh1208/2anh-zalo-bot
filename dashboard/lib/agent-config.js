@@ -43,7 +43,7 @@ export function createAgentConfig({ configFile, envValue = () => null, fetchImpl
     async models() {
       return (await this.modelsInfo()).map((m) => m.id);
     },
-    /** Như models() nhưng kèm tên hiển thị và giá (cổng nào trả `pricing`, vd. Stali — xem normalizePricing). */
+    /** Như models() nhưng kèm tên hiển thị và giá (cổng nào trả `pricing` — xem normalizePricing). */
     async modelsInfo() {
       const m = conf()?.model || {};
       const base = String(m.base_url || '').replace(/\/+$/, '');
@@ -72,7 +72,7 @@ export function createAgentConfig({ configFile, envValue = () => null, fetchImpl
   };
 }
 
-/** Giá của một model từ `/models` (Stali): theo token → { unit: 'token', input, output (đồng / 1 triệu token), min (tối thiểu
+/** Giá của một model từ `/models` (cổng có trả giá): theo token → { unit: 'token', input, output (đồng / 1 triệu token), min (tối thiểu
  * mỗi lượt) }; theo lượt → { unit: 'request', perRequest }. Không có hoặc lạ → null. Chỉ nhận số hữu hạn không âm. */
 export function normalizePricing(p, unit) {
   if (!p || typeof p !== 'object') return null;

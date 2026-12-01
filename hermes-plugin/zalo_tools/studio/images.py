@@ -245,7 +245,7 @@ def image_config() -> ImageConfig:
 
 
 async def generate(prompt: str, size: str, *, config: Optional[ImageConfig] = None, client: Any = None) -> Picture:
-    """Vẽ một ảnh AI. Mặc định đi theo thứ tự nguồn ở dashboard (Stali / 9router / ChatGPT, lỗi thì sang nguồn kế —
+    """Vẽ một ảnh AI. Mặc định đi theo thứ tự nguồn ở dashboard (2Anh AI / 9router / ChatGPT, lỗi thì sang nguồn kế —
     media_engines.draw); ``config``/``client`` chỉ định thẳng một cổng (test). Câu mô tả là dữ liệu."""
     import httpx
 

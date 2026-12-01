@@ -2,6 +2,21 @@
 
 Theo chuẩn [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/).
 
+## [2.67.0] — 2026-12-01
+
+### Đổi — Vẽ ảnh AI dùng 2Anh AI thay cho Stali
+
+- Nhà cung cấp Stali được gỡ khỏi hệ thống. Nguồn vẽ ảnh đứng đầu nay là **2Anh AI** (API của shop 2Anh, model `eco-gpt-image-2`): vẽ ảnh và sửa ảnh theo ảnh mẫu như trước.
+- Khoá mới tên `SHOP_2ANH_API_KEY`, dán ở dashboard › Khoá API & Model › tab **Tạo ảnh** (đổi tên từ "Tạo ảnh & video"). Có link tới shop 2Anh AI để mua gói và tạo khoá.
+- Máy đã xếp thứ tự nguồn ảnh từ trước: nguồn Stali tự đổi thành 2Anh AI ở đúng vị trí, giữ bật/tắt, model về mặc định. Thứ tự 2Anh AI → 9router → ChatGPT, lỗi thì tự sang nguồn kế, giữ nguyên.
+- Khoá `STALI_API_KEY` không còn được dùng; có thể xoá khỏi `.env`.
+
+### Bỏ — Tạo video AI
+
+- Bot không còn tạo video AI từ mô tả (công cụ `video_generate`, `zalo_media` kiểu video). Nhờ tạo video AI thì bot nói tính năng này đã ngừng.
+- Gỡ nút "Tạo video AI" trong Phân quyền › Xưởng và các ô "Số video AI mỗi người mỗi ngày". Cài đặt cũ còn trong tệp quyền được bỏ qua.
+- Không ảnh hưởng: video giải thích và video bài giảng của xưởng 2Anh Studio (nút "Video"), tải/cắt ghép/sửa video từ link.
+
 ## [2.66.1] — 2026-11-03
 
 ### Sửa — Bot trả lời sai về tính năng của chính nó

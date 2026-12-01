@@ -51,16 +51,16 @@ test('nhắn riêng nhiều người: bỏ khỏi danh sách rồi hoàn tác đ
   assert.deepEqual(back.people.map((p) => [p.custom, p.features.web, p.studio.studioSlides]), [[false, true, false], [true, false, true], [false, true, false]]);
 });
 
-test('hạn mức xưởng nhiều người: đặt cùng số lượt (ô ảnh/video trống = giữ số riêng), kiểm số; bỏ hạn mức riêng', async () => {
+test('hạn mức xưởng nhiều người: đặt cùng số lượt (ô ảnh trống = giữ số riêng), kiểm số; bỏ hạn mức riêng', async () => {
   const { removeQuotaPeople, setQuotas } = await import('./views/studio-quota.js');
-  const d = { quota: '3', image: '5', video: '1', people: [
-    { uid: A, name: 'An', quota: '2', image: '4', video: '' }, { uid: B, name: 'Bình', quota: '1', image: '', video: '' }, { uid: C, name: 'Chi', quota: '0', image: '', video: '' },
+  const d = { quota: '3', image: '5', people: [
+    { uid: A, name: 'An', quota: '2', image: '4' }, { uid: B, name: 'Bình', quota: '1', image: '' }, { uid: C, name: 'Chi', quota: '0', image: '' },
   ] };
-  const r = setQuotas(d, [A, B], { quota: ' 7 ', image: '', video: '2' });
-  assert.deepEqual(r.draft.people.map((p) => [p.quota, p.image, p.video]), [['7', '4', '2'], ['7', '', '2'], ['0', '', '']]);
+  const r = setQuotas(d, [A, B], { quota: ' 7 ', image: '' });
+  assert.deepEqual(r.draft.people.map((p) => [p.quota, p.image]), [['7', '4'], ['7', ''], ['0', '']]);
   assert.match(setQuotas(d, [A], { quota: '' }).error, /Số lượt/);
   assert.match(setQuotas(d, [A], { quota: '99' }).error, /Số lượt/);
-  assert.match(setQuotas(d, [A], { quota: '3', image: 'x' }).error, /Ảnh\/video AI/);
+  assert.match(setQuotas(d, [A], { quota: '3', image: 'x' }).error, /Ảnh AI/);
   assert.deepEqual(removeQuotaPeople(d, [A, C]).people.map((p) => p.uid), [B]);
 });
 

@@ -23,9 +23,9 @@ export const BULK_KEY = 'bulk';
 // Thư mục nhóm: khoá chọn `f:<mã>` (mã nhóm Zalo luôn là số nên không trùng).
 export const FOLDER_PREFIX = 'f:';
 const pick = (s) => ({ active: s.active, replyOnlyTagged: s.replyOnlyTagged, features: { ...s.features },
-  studio: { ...(s.studio || {}) }, studioQuota: s.studioQuota ?? null, imageQuota: s.imageQuota ?? null, videoQuota: s.videoQuota ?? null });
-// Hạn mức theo nhóm/thư mục: lượt xưởng, ảnh AI, video AI (null = theo lớp trên).
-const QUOTA_KEYS = ['studioQuota', 'imageQuota', 'videoQuota'];
+  studio: { ...(s.studio || {}) }, studioQuota: s.studioQuota ?? null, imageQuota: s.imageQuota ?? null });
+// Hạn mức theo nhóm/thư mục: lượt xưởng, ảnh AI (null = theo lớp trên).
+const QUOTA_KEYS = ['studioQuota', 'imageQuota'];
 const MAX_RULES = 3000; // = MAX_FOLDER_RULES (lib/permissions.js)
 const sameQuotas = (a, b) => QUOTA_KEYS.every((k) => (a[k] ?? null) === (b[k] ?? null));
 const sameBools = (a = {}, b = {}) => Object.keys({ ...a, ...b }).every((k) => a[k] === b[k]);
@@ -115,15 +115,15 @@ export function Editor({ target, value, defaults, features, studioFeatures, stud
   const isGroup = target.id !== DEFAULTS_KEY;
   const [draft, setDraft] = useState(() => pick(value));
   const [qText, setQText] = useState(() => quotaText(value.studioQuota));
-  const [mText, setMText] = useState(() => ({ imageQuota: quotaText(value.imageQuota), videoQuota: quotaText(value.videoQuota) }));
-  const mQuota = { imageQuota: parseQuota(mText.imageQuota), videoQuota: parseQuota(mText.videoQuota) };
-  const mError = mQuota.imageQuota.error || mQuota.videoQuota.error;
-  const resetMedia = (v) => setMText({ imageQuota: quotaText(v.imageQuota), videoQuota: quotaText(v.videoQuota) });
+  const [mText, setMText] = useState(() => ({ imageQuota: quotaText(value.imageQuota) }));
+  const mQuota = { imageQuota: parseQuota(mText.imageQuota) };
+  const mError = mQuota.imageQuota.error;
+  const resetMedia = (v) => setMText({ imageQuota: quotaText(v.imageQuota) });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState({});
   const quota = parseQuota(qText);
   const dirty = !sameSettings(draft, value) || quotaText(draft.studioQuota) !== qText.trim()
-    || ['imageQuota', 'videoQuota'].some((k) => quotaText(draft[k]) !== mText[k].trim());
+    || quotaText(draft.imageQuota) !== mText.imageQuota.trim();
   useEffect(() => { onDirty(dirty); }, [dirty]);
   useEffect(() => () => onDirty(false), []);
   const set = (patch) => { setDraft((d) => ({ ...d, ...patch })); setMsg({}); };
@@ -133,7 +133,7 @@ export function Editor({ target, value, defaults, features, studioFeatures, stud
     e.preventDefault();
     if (busy || !dirty) return;
     if (quota.error) { setMsg({ error: `Số lượt xưởng: ${quota.error} Sửa ô đó rồi lưu lại, hoặc để trống để theo mặc định.` }); return; }
-    if (mError) { setMsg({ error: `Số ảnh/video AI: ${mError} Sửa ô đó rồi lưu lại, hoặc để trống để theo mặc định.` }); return; }
+    if (mError) { setMsg({ error: `Số ảnh AI: ${mError} Sửa ô đó rồi lưu lại, hoặc để trống để theo mặc định.` }); return; }
     setBusy(true); setMsg({});
     try {
       const path = savePath || (isGroup ? `/api/permissions/groups/${encodeURIComponent(target.id)}` : '/api/permissions/defaults');
@@ -180,7 +180,7 @@ export function Editor({ target, value, defaults, features, studioFeatures, stud
       onChange=${(studio) => set({ studio })} policy=${studioPolicy} quota=${qText} defaultQuota=${defaultQuota} quotaError=${quota.error}
       quotaHint=${isGroup ? `Để trống để theo mặc định (${defaultQuota}); 0 = không ai trong nhóm được nhờ, trừ người có hạn mức riêng (đặt ở mục Hạn mức xưởng, thắng số của nhóm).` : ''}
       onQuota=${isGroup ? (text) => { setQText(text); setMsg({}); const q = parseQuota(text); if (!q.error) set({ studioQuota: q.value }); } : null}
-      media=${isGroup ? mText : null} mediaDefaults=${mediaDefaults || { image: 5, video: 1 }} mediaErrors=${{ imageQuota: mQuota.imageQuota.error, videoQuota: mQuota.videoQuota.error }}
+      media=${isGroup ? mText : null} mediaDefaults=${mediaDefaults || { image: 5 }} mediaErrors=${{ imageQuota: mQuota.imageQuota.error }}
       onMedia=${isGroup ? (k, text) => { setMText((m) => ({ ...m, [k]: text })); setMsg({}); const q = parseQuota(text); if (!q.error) set({ [k]: q.value }); } : null}
       note=${isGroup ? '' : `Số lượt mỗi người mỗi ngày chỉnh ở mục Hạn mức xưởng (đang là ${defaultQuota}).`} />
     <${SaveBar} count=${changeCount(draft, value) || (dirty ? 1 : 0)} busy=${busy} canSave=${dirty && !quota.error && !mError} msg=${msg}

@@ -399,7 +399,7 @@ async def _invoke(method: str, args: List[Any]) -> str:
 
 
 # =====================================================================
-#  Vẽ ảnh AI / tạo video AI cho mọi người (Phân quyền › Xưởng: "Vẽ ảnh AI", "Tạo video AI")
+#  Vẽ ảnh AI cho mọi người (Phân quyền › Xưởng: "Vẽ ảnh AI")
 # =====================================================================
 
 _MEDIA_LOCK = threading.Lock()
@@ -472,21 +472,19 @@ def _media_ref_ok(ref: str, is_owner: bool) -> bool:
 
 
 async def zalo_media(args: Dict[str, Any], **_kw) -> str:
-    """Vẽ ảnh AI (gửi ngay vào cuộc trò chuyện) hoặc tạo video AI (chạy nền, xong tự gửi)."""
+    """Vẽ ảnh AI và gửi ngay vào cuộc trò chuyện."""
     from . import media_engines
 
     turn = _turn() or {}
-    kind = str(args.get("kind") or "").strip()
+    kind = str(args.get("kind") or "image").strip()
     prompt = " ".join(str(args.get("prompt") or "").split())[:2000]
-    if kind not in ("image", "video"):
-        return _err("kind phải là image hoặc video")
+    if kind == "video":
+        return _err("bot không còn tạo video AI — nói với người dùng tính năng này đã ngừng, đừng làm thay bằng cách khác")
+    if kind != "image":
+        return _err("kind phải là image")
     if not prompt:
         return _err("cần mô tả (prompt)")
     style = " ".join(str(args.get("style") or "").split())[:200]
-    if kind == "video" and (not style or not args.get("confirmed")):
-        return _err("video AI cần người dùng chốt trước: HỎI phong cách (điện ảnh, hoạt hình 3D, anime, phim tài liệu, "
-                    "quảng cáo…), rồi viết kịch bản ngắn (cảnh, góc máy, chuyển động, thời lượng, khổ) gửi họ xác nhận; "
-                    "họ đồng ý rồi gọi lại với style=<phong cách> và confirmed=true")
     if style:
         prompt = f"{prompt} Style: {style}."[:2000]
     thread_id, thread_kind, err = _scoped_thread({})
@@ -500,45 +498,29 @@ async def zalo_media(args: Dict[str, Any], **_kw) -> str:
     if not is_owner:
         limit = group_permissions.media_quotas(uid, str(turn.get("thread_id") or ""), bool(turn.get("is_group")))[kind]
         if not _media_take(uid, kind, limit):
-            what = "ảnh" if kind == "image" else "video"
-            return _err(f"hôm nay người này đã dùng hết {limit} {what} AI — mai thử lại, hoặc nhờ chủ bot nâng hạn mức")
-    if kind == "image":
-        await _send_wait(turn, f"🎨 {_bot_name()} đang vẽ ảnh, bạn chờ khoảng 1 phút nhé.")
-        try:
-            got = await asyncio.to_thread(media_engines.draw, prompt, aspect=str(args.get("aspect") or "square"), refs=refs)
-        except media_engines.EngineError as exc:
-            if not is_owner:
-                _media_give_back(uid, kind)
-            return _err(f"chưa vẽ được ảnh: {exc}")
-        from agent.image_gen_provider import save_b64_image
-        import base64 as _b64
-        path = save_b64_image(_b64.b64encode(got["data"]).decode("ascii"), prefix=f"2anh_{got['engine']}",
-                              extension=media_engines.sniff(got["data"]) or "png")
-        sent = json.loads(await _invoke("sendMessage", [{"msg": "", "attachments": [str(path)]}, thread_id,
-                                                         _thread_type(thread_kind)]))
-        try:
-            os.remove(path)
-        except OSError:
-            pass
-        if not sent.get("success"):
-            return _err(f"vẽ xong nhưng chưa gửi được ảnh: {sent.get('error')}")
-        note = f" (nguồn ưu tiên lỗi nên đã dùng {media_engines.ENGINE_LABELS[got['engine']]})" if got["fallbacks"] else ""
-        return _ok(f"Đã vẽ và gửi ảnh vào cuộc trò chuyện{note} (đã tự nhắn báo chờ trước khi vẽ). Đừng gửi lại "
-                   "ảnh; chỉ nói một câu ngắn nếu cần.")
+            return _err(f"hôm nay người này đã dùng hết {limit} ảnh AI — mai thử lại, hoặc nhờ chủ bot nâng hạn mức")
+    await _send_wait(turn, f"🎨 {_bot_name()} đang vẽ ảnh, bạn chờ khoảng 1 phút nhé.")
     try:
-        job = await asyncio.to_thread(media_engines.submit_video, prompt, seconds=args.get("seconds"),
-                                      aspect=str(args.get("aspect") or "9:16"), refs=refs)
+        got = await asyncio.to_thread(media_engines.draw, prompt, aspect=str(args.get("aspect") or "square"), refs=refs)
     except media_engines.EngineError as exc:
         if not is_owner:
             _media_give_back(uid, kind)
-        return _err(f"chưa tạo được video: {exc}")
-    from agent.video_gen_provider import save_bytes_video
-    media_engines.start_background(dict(turn), job, prompt, save_bytes_video)
-    name = _bot_name()
-    await _send_wait(turn, f"🎬 {name} đang tạo video AI {job['seconds']} giây, bạn chờ khoảng 3–15 phút nhé — xong "
-                           f"{name} tự gửi video vào đây.")
-    return _ok(f"Đã gửi yêu cầu tạo video {job['seconds']} giây; ĐÃ tự nhắn người dùng chờ 3–15 phút. Xong hệ thống "
-               "TỰ GỬI vào cuộc trò chuyện này. Đừng nhắn lại lời chờ; đừng gọi lại công cụ này.")
+        return _err(f"chưa vẽ được ảnh: {exc}")
+    from agent.image_gen_provider import save_b64_image
+    import base64 as _b64
+    path = save_b64_image(_b64.b64encode(got["data"]).decode("ascii"), prefix=f"2anh_{got['engine']}",
+                          extension=media_engines.sniff(got["data"]) or "png")
+    sent = json.loads(await _invoke("sendMessage", [{"msg": "", "attachments": [str(path)]}, thread_id,
+                                                     _thread_type(thread_kind)]))
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    if not sent.get("success"):
+        return _err(f"vẽ xong nhưng chưa gửi được ảnh: {sent.get('error')}")
+    note = f" (nguồn ưu tiên lỗi nên đã dùng {media_engines.ENGINE_LABELS[got['engine']]})" if got["fallbacks"] else ""
+    return _ok(f"Đã vẽ và gửi ảnh vào cuộc trò chuyện{note} (đã tự nhắn báo chờ trước khi vẽ). Đừng gửi lại "
+               "ảnh; chỉ nói một câu ngắn nếu cần.")
 
 
 # =====================================================================
@@ -857,10 +839,8 @@ def studio_turn_note(sender_uid: str, thread_id: str, is_group: bool) -> Optiona
                      f"lượt. Gom đủ yêu cầu vào `brief` rồi gọi một lần; không tự làm bằng cách khác."
                      + (" Slide làm theo tệp .pptx mẫu người dùng gửi → kind=slide kèm `mau`." if "slide (" in kinds else "")
                      + "]")
-    media = [label for f, label in (("studioImage", "vẽ ảnh AI (kind=image)"), ("studioAIVideo", "tạo video AI (kind=video)"))
-             if rules["features"].get(f)]
-    if media:
-        notes.append(f"[Người này nhờ được {', '.join(media)} bằng công cụ zalo_media — có hạn mức mỗi ngày.]")
+    if rules["features"].get("studioImage"):
+        notes.append("[Người này nhờ được vẽ ảnh AI (kind=image) bằng công cụ zalo_media — có hạn mức mỗi ngày.]")
     return " ".join(notes)
 
 
@@ -3600,22 +3580,18 @@ TOOLS = [
 
     ("zalo_media", "🎨", _schema(
         "zalo_media",
-        "Vẽ ảnh AI hoặc tạo video AI ngắn theo mô tả, rồi gửi vào cuộc trò chuyện này. Bot TỰ nhắn lời báo chờ. "
-        "kind=image: vẽ (hoặc sửa theo ảnh mẫu trong `images`) và gửi ngay. kind=video: TRƯỚC KHI gọi, hỏi người dùng "
-        "phong cách rồi gửi kịch bản ngắn (cảnh, góc máy, chuyển động, thời lượng, khổ) để họ xác nhận; đồng ý rồi mới "
-        "gọi với `style` và confirmed=true; chạy nền 3–15 phút, xong tự gửi. Gọi MỘT lần cho một yêu cầu. Bị từ chối (chưa bật, hết lượt trong ngày) thì nói đúng lý do, không tự làm "
-        "bằng cách khác.",
+        "Vẽ ảnh AI theo mô tả (hoặc sửa theo ảnh mẫu trong `images`) rồi gửi ngay vào cuộc trò chuyện này. Bot TỰ "
+        "nhắn lời báo chờ. Bot KHÔNG tạo video AI. Gọi MỘT lần cho một yêu cầu. Bị từ chối (chưa bật, hết lượt trong "
+        "ngày) thì nói đúng lý do, không tự làm bằng cách khác.",
         {
-            "kind": {"type": "string", "enum": ["image", "video"]},
-            "prompt": {"type": "string", "description": "Mô tả chi tiết ảnh/video cần tạo (tiếng Việt hoặc tiếng Anh)."},
-            "aspect": {"type": "string", "description": "Ảnh: square | landscape | portrait. Video: 9:16 (dọc) | 16:9 | 1:1."},
-            "seconds": {"type": "integer", "description": "Chỉ video: độ dài giây (bỏ trống = theo cài đặt)."},
+            "kind": {"type": "string", "enum": ["image"]},
+            "prompt": {"type": "string", "description": "Mô tả chi tiết ảnh cần vẽ (tiếng Việt hoặc tiếng Anh)."},
+            "aspect": {"type": "string", "description": "square | landscape | portrait."},
             "images": {"type": "array", "items": {"type": "string"}, "maxItems": 4,
-                       "description": "Ảnh mẫu (đường dẫn ảnh người dùng vừa gửi, hoặc link https): ảnh sửa theo mẫu; video lấy làm khung đầu."},
-            "style": {"type": "string", "description": "Phong cách người dùng đã chọn (bắt buộc với video): điện ảnh, hoạt hình 3D, anime…"},
-            "confirmed": {"type": "boolean", "description": "Chỉ video: người dùng đã xác nhận kịch bản."},
+                       "description": "Ảnh mẫu (đường dẫn ảnh người dùng vừa gửi, hoặc link https) để vẽ/sửa theo."},
+            "style": {"type": "string", "description": "Phong cách người dùng muốn: tranh màu nước, hoạt hình 3D, anime…"},
         },
-        ["kind", "prompt"],
+        ["prompt"],
     ), zalo_media, TOOLSET_PUBLIC),
 
 
@@ -4697,7 +4673,8 @@ def _studio_block(turn: Dict[str, Any], args: Dict[str, Any], tool: str = "zalo_
 
     kind = str((args or {}).get("kind") or "")
     if tool == "zalo_media":
-        switch = {"image": "studioImage", "video": "studioAIVideo"}.get(kind)
+        kind = kind or "image"
+        switch = {"image": "studioImage"}.get(kind)
     else:
         recipe = recipes.RECIPES.get(kind)
         switch = recipe.switch if recipe else None

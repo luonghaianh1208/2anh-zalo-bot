@@ -36,8 +36,7 @@ export const STUDIO_FEATURES = [
   { key: 'studioDocs', label: 'Văn bản và giáo án', hint: 'Giáo án 5512, văn bản hành chính Nghị định 30, văn bản Đoàn, văn bản Đảng — tệp Word' },
   { key: 'studioExams', label: 'Đề thi, SKKN, trò chơi, thí nghiệm ảo', hint: 'Đề kiểm tra, đề KHTN tiếng Anh, sáng kiến kinh nghiệm, trò chơi (trắc nghiệm, ghép đôi, ô chữ, vòng quay, thẻ lật, đếm ngược), thí nghiệm ảo' },
   { key: 'studioVideo', label: 'Video', hint: 'Video giải thích (viết tay, cắt dán, Vox có ảnh AI, video ngắn TikTok có nhân vật minh hoạ và phụ đề nổi bật) và video bài giảng từ slide, tối đa 3 phút, 720p. Bot hỏi phong cách và gửi kịch bản để duyệt trước khi dựng. Máy chủ chạy nặng vài phút mỗi video' },
-  { key: 'studioImage', label: 'Vẽ ảnh AI', hint: 'Nhờ bot vẽ hoặc sửa ảnh theo mô tả — dùng nguồn ở Khoá API & Model › Tạo ảnh & video, tốn tiền mỗi ảnh' },
-  { key: 'studioAIVideo', label: 'Tạo video AI', hint: 'Nhờ bot tạo video ngắn từ mô tả hoặc ảnh (Stali, vài nghìn đồng mỗi video); xong bot tự gửi vào cuộc trò chuyện' },
+  { key: 'studioImage', label: 'Vẽ ảnh AI', hint: 'Nhờ bot vẽ hoặc sửa ảnh theo mô tả — dùng nguồn ở Khoá API & Model › Tạo ảnh, tốn tiền mỗi ảnh' },
 ];
 /**
  * Chính sách cài đặt (spec §17.6): máy Windows không có hộp cát của hệ điều hành nên video luôn tắt (plugin ép tắt;
@@ -58,11 +57,11 @@ export function studioPolicy(platform = process.platform, policyFile = '') {
   return { videoBlocked: true, note: UNKNOWN_NOTE };
 }
 export const DEFAULT_STUDIO_QUOTA = 3;
-// Vẽ ảnh AI / tạo video AI: số ảnh, số video mỗi người mỗi ngày (theo lớp như số lượt xưởng).
+// Vẽ ảnh AI: số ảnh mỗi người mỗi ngày (theo lớp như số lượt xưởng). Tạo video AI đã bỏ — `videoQuota`, `video`,
+// `studioAIVideo` còn trong tệp cũ bị bỏ qua và mất ở lần lưu kế.
 export const DEFAULT_IMAGE_QUOTA = 5;
-export const DEFAULT_VIDEO_QUOTA = 1;
-const QUOTA_KEYS = ['studioQuota', 'imageQuota', 'videoQuota'];
-const noQuotas = () => ({ studioQuota: null, imageQuota: null, videoQuota: null });
+const QUOTA_KEYS = ['studioQuota', 'imageQuota'];
+const noQuotas = () => ({ studioQuota: null, imageQuota: null });
 const quotasOf = (raw) => Object.fromEntries(QUOTA_KEYS.map((k) => [k, raw?.[k] ?? null]));
 export const MAX_STUDIO_QUOTA = 50;
 const MAX_STUDIO_PEOPLE = 500;
@@ -188,12 +187,12 @@ function layer(raw) {
 function normalizeStudio(raw) {
   if (!isObj(raw)) return null;
   const out = { people: {} };
-  for (const k of ['quota', 'image', 'video']) if (isQuota(raw[k])) out[k] = raw[k];
+  for (const k of ['quota', 'image']) if (isQuota(raw[k])) out[k] = raw[k];
   for (const [uid, entry] of Object.entries(isObj(raw.people) ? raw.people : {})) {
     if (!GROUP_ID.test(uid) || !isObj(entry) || !isQuota(entry.quota)) continue;
     const name = tidy(entry.name, MAX_PERSON_NAME);
     out.people[uid] = { ...(name ? { name } : {}), quota: entry.quota,
-      ...(isQuota(entry.image) ? { image: entry.image } : {}), ...(isQuota(entry.video) ? { video: entry.video } : {}) };
+      ...(isQuota(entry.image) ? { image: entry.image } : {}) };
   }
   return out;
 }
@@ -272,11 +271,10 @@ const optQuota = (v, what, fallback) => {
   throw new InvalidPermissions(`${what} là số nguyên từ 0 đến ${MAX_STUDIO_QUOTA}, hoặc để trống — sửa rồi lưu lại.`);
 };
 
-/** Thân PUT /api/permissions/studio: `{ quota, image?, video?, people: [{ uid, name?, quota, image?, video? }] }`. */
+/** Thân PUT /api/permissions/studio: `{ quota, image?, people: [{ uid, name?, quota, image? }] }`. */
 export function parseStudio(body) {
   if (!isObj(body) || !isQuota(body.quota)) throw new InvalidPermissions(`Số lượt mặc định là số nguyên từ 0 đến ${MAX_STUDIO_QUOTA} — sửa rồi lưu lại.`);
   const image = optQuota(body.image, 'Số ảnh AI mặc định', DEFAULT_IMAGE_QUOTA) ?? DEFAULT_IMAGE_QUOTA;
-  const video = optQuota(body.video, 'Số video AI mặc định', DEFAULT_VIDEO_QUOTA) ?? DEFAULT_VIDEO_QUOTA;
   if (!Array.isArray(body.people)) throw new InvalidPermissions('Danh sách người không hợp lệ — tải lại trang rồi thử lại.');
   if (body.people.length > MAX_STUDIO_PEOPLE) throw new InvalidPermissions(`Hạn mức riêng tối đa ${MAX_STUDIO_PEOPLE} người — bỏ bớt rồi lưu lại.`);
   const seen = new Set();
@@ -290,9 +288,9 @@ export function parseStudio(body) {
     if (seen.has(uid)) continue;
     seen.add(uid);
     people.push({ uid, name: tidy(p.name, MAX_PERSON_NAME), quota: p.quota,
-      image: optQuota(p.image, 'Số ảnh AI của một người', null), video: optQuota(p.video, 'Số video AI của một người', null) });
+      image: optQuota(p.image, 'Số ảnh AI của một người', null) });
   }
-  return { quota: body.quota, image, video, people };
+  return { quota: body.quota, image, people };
 }
 
 /**
@@ -332,7 +330,7 @@ export function parseSettings(body) {
   const base = parseSettings9(body);
   const studio = parseStudioSwitches(body.studio, '');
   if (studio) base.studio = studio;
-  const what = { studioQuota: 'Số lượt xưởng', imageQuota: 'Số ảnh AI mỗi ngày', videoQuota: 'Số video AI mỗi ngày' };
+  const what = { studioQuota: 'Số lượt xưởng', imageQuota: 'Số ảnh AI mỗi ngày' };
   for (const k of QUOTA_KEYS) {
     if (body[k] === undefined) continue;
     if (body[k] !== null && !isQuota(body[k])) {
@@ -451,8 +449,8 @@ export function createPermissionsStore({ file, globalReplyOnlyTagged = true, dmE
 
   /** Hạn mức xưởng: mặc định mỗi người mỗi ngày + danh sách người có hạn mức riêng. */
   const studioView = (st) => ({
-    quota: st?.quota ?? DEFAULT_STUDIO_QUOTA, image: st?.image ?? DEFAULT_IMAGE_QUOTA, video: st?.video ?? DEFAULT_VIDEO_QUOTA,
-    people: Object.entries(st?.people || {}).map(([uid, p]) => ({ uid, name: p.name || '', quota: p.quota, image: p.image ?? null, video: p.video ?? null })),
+    quota: st?.quota ?? DEFAULT_STUDIO_QUOTA, image: st?.image ?? DEFAULT_IMAGE_QUOTA,
+    people: Object.entries(st?.people || {}).map(([uid, p]) => ({ uid, name: p.name || '', quota: p.quota, image: p.image ?? null })),
   });
 
   /** Thư mục chứa nhóm (id) hoặc null. */
@@ -728,9 +726,9 @@ export function createPermissionsStore({ file, globalReplyOnlyTagged = true, dmE
     setStudio(settings) {
       const { data } = read();
       data.studio = {
-        quota: settings.quota, image: settings.image ?? DEFAULT_IMAGE_QUOTA, video: settings.video ?? DEFAULT_VIDEO_QUOTA,
+        quota: settings.quota, image: settings.image ?? DEFAULT_IMAGE_QUOTA,
         people: Object.fromEntries(settings.people.map((p) => [p.uid, { ...(p.name ? { name: p.name } : {}), quota: p.quota,
-          ...(isQuota(p.image) ? { image: p.image } : {}), ...(isQuota(p.video) ? { video: p.video } : {}) }])),
+          ...(isQuota(p.image) ? { image: p.image } : {}) }])),
       };
       write(data);
       return view({ data, exists: true, corrupt: false });

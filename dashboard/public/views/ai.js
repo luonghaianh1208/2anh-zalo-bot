@@ -18,7 +18,7 @@ export function resultText(r) {
   return r.ok ? `Được — ${r.reply ? `"${r.reply}"` : r.detail} (${fmtMs(r.ms)})` : `Không được — ${r.detail}`;
 }
 
-/** Bảng giá model của cổng AI (Stali trả giá trong /models): rẻ trước, lọc, đổi model ngay từ bảng. */
+/** Bảng giá model của cổng AI (cổng nào trả giá trong /models): rẻ trước, lọc, đổi model ngay từ bảng. */
 function PriceDialog({ prices, current, busy, onPick, onClose }) {
   const [q, setQ] = useState('');
   const rows = priceRows(prices, { q, fold });
@@ -81,7 +81,7 @@ function Models({ onRestart }) {
     </section>`)}</div>
     ${showPrices ? html`<${PriceDialog} prices=${prices} current=${main.model} busy=${busy !== ''}
       onPick=${(m) => { setShowPrices(false); setModel(m); }} onClose=${() => setShowPrices(false)} />` : null}
-    <p class="muted small"><${Icon} name="info" size=${14} /> Mức suy nghĩ và tính cách của bot nằm ở trang Tính cách AI. Nguồn vẽ ảnh và tạo video chỉnh ở tab "Tạo ảnh & video". Giọng đọc, nghe giọng nói đặt bằng cấu hình trên máy chủ — nhờ người cài đặt nếu muốn đổi.</p>`;
+    <p class="muted small"><${Icon} name="info" size=${14} /> Mức suy nghĩ và tính cách của bot nằm ở trang Tính cách AI. Nguồn vẽ ảnh chỉnh ở tab "Tạo ảnh". Giọng đọc, nghe giọng nói đặt bằng cấu hình trên máy chủ — nhờ người cài đặt nếu muốn đổi.</p>`;
 }
 
 const hhmm = (ms) => new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }).format(new Date(ms));
@@ -211,7 +211,7 @@ export function Ai() {
     <section class="card">
       <div class="chips" role="group" aria-label="Mục">
         <button type="button" class="btn btn-secondary btn-sm chip" aria-pressed=${tab === 'models' ? 'true' : 'false'} onClick=${() => pick('models')}>Model AI</button>
-        <button type="button" class="btn btn-secondary btn-sm chip" aria-pressed=${tab === 'media' ? 'true' : 'false'} onClick=${() => pick('media')}>Tạo ảnh & video</button>
+        <button type="button" class="btn btn-secondary btn-sm chip" aria-pressed=${tab === 'media' ? 'true' : 'false'} onClick=${() => pick('media')}>Tạo ảnh</button>
         <button type="button" class="btn btn-secondary btn-sm chip" aria-pressed=${tab === 'keys' ? 'true' : 'false'} onClick=${() => pick('keys')}>Khoá API</button>
         <button type="button" class="btn btn-secondary btn-sm chip" aria-pressed=${tab === 'free' ? 'true' : 'false'} onClick=${() => pick('free')}>API miễn phí</button>
       </div>

@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { readConfigYaml, editConfigYaml } from './config-yaml.js';
 import { readJson, writeJsonAtomic } from './json-store.js';
 import { readEnvAll, SECRET_NAME, SECRET_VALUE, writeSecretEnvKey } from './env-file.js';
-import { ensureMediaProviders, STALI_REF } from './media-engines.js';
+import { ensureMediaProviders, SHOP_REF } from './media-engines.js';
 
 export const MODEL_KEY = 'model.api_key';
 const err = (statusCode, message) => Object.assign(new Error(message), { statusCode });
@@ -31,9 +31,9 @@ export const REGISTRY = [
   { key: 'VBEE_ACCESS_TOKEN', label: 'Giọng đọc — Vbee (token)', feature: 'Đọc tin nhắn thoại tiếng Việt' },
   { key: 'APIFY_TOKEN', label: 'Thu thập web — Apify', feature: 'Đọc Facebook, TikTok, trang khó đọc',
     test: (v) => ({ url: 'https://api.apify.com/v2/users/me', init: { headers: bearer(v) } }) },
-  { key: 'STALI_API_KEY', label: 'Stali (ảnh + video)', feature: 'Một khoá cho tạo ảnh, sửa ảnh và tạo video. Chỉnh nguồn ưu tiên ở tab "Tạo ảnh & video".',
-    signup: STALI_REF,
-    test: (v) => ({ url: 'https://api.stali.vn/v1/models', init: { headers: bearer(v) } }) },
+  { key: 'SHOP_2ANH_API_KEY', label: '2Anh AI (vẽ ảnh)', feature: 'Vẽ ảnh và sửa ảnh theo ảnh mẫu. Chỉnh nguồn ưu tiên ở tab "Tạo ảnh".',
+    signup: SHOP_REF,
+    test: (v) => ({ url: 'https://api.2anhaieducation.pro.vn/v1/models', init: { headers: bearer(v) } }) },
   { key: 'ANH_AI_KEY', label: 'Ảnh cho xưởng (2Anh Studio)', feature: 'Tạo ảnh minh hoạ trong slide, tài liệu' },
   { key: 'TELEGRAM_BOT_TOKEN', label: 'Telegram', feature: 'Kênh Telegram của trợ lý',
     test: (v) => ({ url: `https://api.telegram.org/bot${v}/getMe`, init: {} }) },
@@ -53,10 +53,10 @@ const INTERNAL = new Set(['VBEE_WEBHOOK_SECRET', 'OPENVIKING_API_KEY']);
 
 // Khoá chỉ được đọc lúc trợ lý khởi động (kết nối Telegram/Discord, cổng AI) — đổi xong vẫn phải khởi động lại.
 // Các khoá khác: plugin đồng bộ kho khoá vào bộ nhớ trợ lý trước mỗi lời gọi công cụ → có hiệu lực ngay.
-// STALI_API_KEY: khoá thì có hiệu lực ngay, nhưng đặt/gỡ khoá đổi việc có/không có công cụ vẽ ảnh, tạo video — trợ lý
+// SHOP_2ANH_API_KEY: khoá thì có hiệu lực ngay, nhưng đặt/gỡ khoá đổi việc có/không có công cụ vẽ ảnh — trợ lý
 // chỉ lập danh sách công cụ lúc tạo phiên, nên khởi động lại để mọi phiên thấy.
-const NEEDS_RESTART = new Set([MODEL_KEY, 'TELEGRAM_BOT_TOKEN', 'DISCORD_BOT_TOKEN', 'CUSTOM_API_KEY', 'STALI_API_KEY']);
-export const IMAGE_KEY = 'STALI_API_KEY';
+const NEEDS_RESTART = new Set([MODEL_KEY, 'TELEGRAM_BOT_TOKEN', 'DISCORD_BOT_TOKEN', 'CUSTOM_API_KEY', 'SHOP_2ANH_API_KEY']);
+export const IMAGE_KEY = 'SHOP_2ANH_API_KEY';
 const MAX_POOL = 10;
 
 /** "••••a1b2" — chỉ 4 ký tự cuối, và chỉ khi khoá đủ dài để 4 ký tự không đoán được phần còn lại. */
@@ -147,8 +147,8 @@ export function createAiKeys({ envFile, configFile, poolFile = null, now = Date.
           }
           writePool(data);
         }
-        // Dán khoá Stali là đủ: trợ lý dùng bộ điều phối ảnh (Stali → 9router → ChatGPT) và video Stali. Gỡ khoá thì
-        // bộ điều phối tự bỏ qua Stali, video báo thiếu khoá — không cần đổi lại config.
+        // Dán khoá 2Anh AI là đủ: trợ lý dùng bộ điều phối ảnh (2Anh AI → 9router → ChatGPT). Gỡ khoá thì bộ điều
+        // phối tự bỏ qua 2Anh AI — không cần đổi lại config.
         if (k === IMAGE_KEY && v) ensureMediaProviders(configFile);
       }
       return true;
