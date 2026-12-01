@@ -99,3 +99,24 @@ test('Tạo ảnh: chỉ Quản trị; lưu thứ tự nguồn → chọn bộ �
   assert.equal(tried.result.ok, true);
   assert.deepEqual(deps.activity.list().filter((e) => e.action === 'media_engines').length, 1);
 });
+
+test('Bảng giá 2Anh AI: chỉ Quản trị; trả các gói + model cổng đang có; gắn giá shop vào model khớp tên khi cổng không trả giá', async (t) => {
+  const { deps } = withAi(t);
+  const groups = [{ name: 'Trọn bộ', note: '', isDefault: true, items: [
+    { id: 'gemini-3.8-flash-low', price: { unit: 'token', currency: 'VND', input: 1100, output: 2400, min: 0 } },
+    { id: '2anhPRO', price: { unit: 'request', currency: 'VND', perRequest: 9 } },
+  ] }];
+  deps.shopPrices = { get: async () => ({ groups, fetchedAt: 1, stale: false }) };
+  const { call } = await startApp(t, deps);
+  const owner = await loginAs(t, deps, call, { username: 'khach', role: 'owner' });
+  assert.equal((await call('/api/admin/ai/shop-prices', { cookie: owner })).status, 403);
+  const admin = await loginAs(t, deps, call);
+  const s = (await call('/api/admin/ai/shop-prices', { cookie: admin })).json;
+  assert.deepEqual([s.ok, s.groups.length, s.current, s.models, s.stale], [true, 1, '2anhPRO', ['2anhPRO', 'ag/gemini-3.8-flash-low'], false]);
+  assert.match(s.url, /^https:\/\/shop\.2anhaieducation\.pro\.vn\//);
+  const m = (await call('/api/admin/ai/models', { cookie: admin })).json;
+  assert.deepEqual(Object.keys(m.prices), ['2anhPRO'], 'ag/… là nguồn khác cùng tên — không gắn giá shop');
+  deps.shopPrices.get = async () => null;
+  const none = (await call('/api/admin/ai/shop-prices', { cookie: admin })).json;
+  assert.deepEqual([none.ok, none.groups], [true, []]);
+});

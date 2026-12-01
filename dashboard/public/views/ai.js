@@ -8,6 +8,7 @@ import { RestartBanner } from './restart-banner.js';
 import { modelOptions } from './agent.js';
 import { FreeApis } from './free-apis.js';
 import { Media } from './media.js';
+import { ShopPrices } from './shop-prices.js';
 import { TYPICAL_CALL, priceRows, priceSentence, shortPrice, vnd } from '../model-price.js';
 
 const fmtMs = (ms) => (ms < 1000 ? `${ms} ms` : `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(ms / 1000)} giây`);
@@ -197,6 +198,10 @@ function Keys({ onRestart }) {
     <ul class="row-list">${known.map(line)}</ul>
     ${others.length ? html`<h3>Khoá khác <small class="muted">${others.length}</small></h3><ul class="row-list">${others.map(line)}</ul>` : null}
     <p class="muted small"><${Icon} name="info" size=${14} /> Mỗi dịch vụ có thể có nhiều khoá: khi khoá đang dùng báo lỗi hoặc hết lượt, bot tự chuyển sang khoá kế (khoá lỗi nghỉ 1 giờ, khoá sai nghỉ 1 ngày) — không cần khởi động lại. "Kiểm tra" gọi thử dịch vụ (Tavily/Exa tính một lượt tìm). Khoá chỉ hiện 4 ký tự cuối; Nhật ký chỉ ghi tên khoá.</p>
+    <section class="shop-prices" aria-labelledby="shop-prices-h">
+      <h3 id="shop-prices-h">Bảng giá API 2Anh AI</h3>
+      <${ShopPrices} onChanged=${onRestart} />
+    </section>
     ${open ? html`<${KeyDialog} row=${open.row} available=${data.available} onSaved=${saved} onClose=${() => setOpen(null)} />` : null}`;
 }
 

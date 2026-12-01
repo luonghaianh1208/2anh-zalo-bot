@@ -45,6 +45,7 @@ import { createAgentConfig, createSoul } from './lib/agent-config.js';
 import { createAiKeys } from './lib/ai-keys.js';
 import { createAiModels } from './lib/ai-models.js';
 import { createMediaEngines } from './lib/media-engines.js';
+import { createShopPrices } from './lib/shop-prices.js';
 import { createBotUses } from './lib/bot-uses.js';
 import { createAiEvents } from './lib/ai-events.js';
 import { createAgentTrace } from './lib/agent-trace.js';
@@ -148,6 +149,7 @@ export function buildDeps({ env = process.env, sidecarRoot = join(here, '..'), i
     aiKeys: createAiKeys({ envFile: paths.hermesEnvFile, configFile: paths.hermesConfigFile, poolFile: join(paths.hermesHome, 'zalo', 'key-pool.json') }),
     aiModels: createAiModels({ configFile: paths.hermesConfigFile, envValue: (k) => readEnvKey(paths.hermesEnvFile, k) }),
     mediaEngines: createMediaEngines({ hermesHome: paths.hermesHome, configFile: paths.hermesConfigFile, envFile: paths.hermesEnvFile }),
+    shopPrices: createShopPrices({ cacheFile: join(paths.dataDir, 'shop-prices.json') }),
     soulPresetsFile: join(paths.hermesHome, 'zalo', 'soul-presets.json'),
     soul: createSoul({ hermesHome: paths.hermesHome, historyDir: paths.soulHistoryDir }),
     toolsManifestFile: paths.toolsManifestFile,

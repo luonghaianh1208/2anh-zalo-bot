@@ -3,8 +3,9 @@
 // Nhật ký chỉ ghi TÊN khoá, không bao giờ ghi giá trị.
 import express from 'express';
 import { requireAuth, requireRole } from '../lib/http-guards.js';
+import { priceFor, SHOP_PRICES_URL } from '../lib/shop-prices.js';
 
-export function aiConfigRoutes({ aiKeys, aiModels, agentConfig, mediaEngines, restartFlags, activity }) {
+export function aiConfigRoutes({ aiKeys, aiModels, agentConfig, mediaEngines, shopPrices, restartFlags, activity }) {
   const r = express.Router();
   const guard = [requireAuth, requireRole('admin')];
   const fail = (res, err, fallback) => {
@@ -23,9 +24,22 @@ export function aiConfigRoutes({ aiKeys, aiModels, agentConfig, mediaEngines, re
         list = info.map((m) => m.id);
         prices = Object.fromEntries(info.filter((m) => m.pricing).map((m) => [m.id, { ...m.pricing, name: m.name || '' }]));
       } catch (e) { listError = e.message; }
+      // Cổng không trả giá (9router, API 2Anh): lấy giá công bố của shop 2Anh AI cho model khớp tên — nguồn ghi rõ.
+      const shop = shopPrices && list.some((id) => !prices[id]) ? await shopPrices.get() : null;
+      if (shop) for (const id of list) { const p = !prices[id] && priceFor(id, shop.groups); if (p) prices[id] = { ...p, name: 'Giá shop 2Anh AI' }; }
       const v = agentConfig.view();
       res.json({ ok: true, ...aiModels.view(), models: list, prices, listError, choices: v.choices, defaultModel: v.defaultModel });
     } catch (err) { fail(res, err, 'Chưa đọc được cấu hình model.'); }
+  });
+  // Bảng giá API 2Anh AI theo gói (khu vực Khoá API) + model nào cổng AI đang có để "Dùng làm model chính".
+  r.get('/admin/ai/shop-prices', ...guard, async (req, res) => {
+    try {
+      const shop = shopPrices ? await shopPrices.get() : null;
+      let models = [];
+      try { models = await agentConfig.models(); } catch { /* cổng AI chưa trả danh sách — vẫn xem được giá */ }
+      res.json({ ok: true, url: SHOP_PRICES_URL, groups: shop?.groups || [], fetchedAt: shop?.fetchedAt || 0, stale: Boolean(shop?.stale),
+        current: agentConfig.view().model, models });
+    } catch (err) { fail(res, err, 'Chưa đọc được bảng giá.'); }
   });
   r.put('/admin/ai/model', ...guard, async (req, res) => {
     try {

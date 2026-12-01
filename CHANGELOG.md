@@ -2,6 +2,15 @@
 
 Theo chuẩn [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/).
 
+## [2.68.0] — 2026-12-01
+
+### Thêm — Bảng giá API 2Anh AI ngay trong trang Khoá API
+
+- Tab Khoá API (dashboard › Khoá API & Model) có mục **Bảng giá API 2Anh AI**: giá từng model theo gói (Chính hãng, Tiết kiệm, Trọn bộ), rẻ trước, lọc theo tên, kèm ước tính tiền một lượt bot gọi AI.
+- Model nào cổng AI của bot đang có thì bấm **Dùng làm model chính** ngay trên bảng; model chưa có thì ghi "Chưa có trong cổng AI".
+- Tab Model AI: ô chọn model chính và nút "Xem bảng giá" hiện giá shop cho model khớp tên (đúng tên, hoặc tên 9router `2anh/…`), khi cổng AI không tự trả giá.
+- Giá đọc từ trang bảng giá công khai của shop, lưu đệm 6 giờ; mất mạng thì hiện bản lần trước, chưa đọc được thì chỉ có link sang shop.
+
 ## [2.67.0] — 2026-12-01
 
 ### Đổi — Vẽ ảnh AI dùng 2Anh AI thay cho Stali
