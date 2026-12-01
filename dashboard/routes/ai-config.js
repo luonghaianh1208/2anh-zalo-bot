@@ -3,7 +3,7 @@
 // Nhật ký chỉ ghi TÊN khoá, không bao giờ ghi giá trị.
 import express from 'express';
 import { requireAuth, requireRole } from '../lib/http-guards.js';
-import { priceFor, SHOP_PRICES_URL } from '../lib/shop-prices.js';
+import { priceFor, SHOP_PRICES_PAGE } from '../lib/shop-prices.js';
 
 export function aiConfigRoutes({ aiKeys, aiModels, agentConfig, mediaEngines, shopPrices, restartFlags, activity }) {
   const r = express.Router();
@@ -37,7 +37,7 @@ export function aiConfigRoutes({ aiKeys, aiModels, agentConfig, mediaEngines, sh
       const shop = shopPrices ? await shopPrices.get() : null;
       let models = [];
       try { models = await agentConfig.models(); } catch { /* cổng AI chưa trả danh sách — vẫn xem được giá */ }
-      res.json({ ok: true, url: SHOP_PRICES_URL, groups: shop?.groups || [], fetchedAt: shop?.fetchedAt || 0, stale: Boolean(shop?.stale),
+      res.json({ ok: true, url: SHOP_PRICES_PAGE, groups: shop?.groups || [], updatedAt: shop?.updatedAt || '', fetchedAt: shop?.fetchedAt || 0, stale: Boolean(shop?.stale),
         current: agentConfig.view().model, models });
     } catch (err) { fail(res, err, 'Chưa đọc được bảng giá.'); }
   });

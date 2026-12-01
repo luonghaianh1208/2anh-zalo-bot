@@ -2,6 +2,13 @@
 
 Theo chuẩn [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/).
 
+## [2.68.1] — 2026-12-01
+
+### Đổi — Bảng giá 2Anh AI lấy từ API bảng giá của shop
+
+- Bảng giá ở tab Khoá API nay đọc thẳng API `shop.2anhaieducation.pro.vn/api/v2/prices` thay vì đọc dữ liệu trong trang web, nên shop đổi giao diện không làm hỏng bảng giá. Shop đổi giá thì dashboard tự cập nhật (đọc lại sau tối đa 6 giờ).
+- Hiện thời điểm shop cập nhật giá và nhãn của model (vd. `jailbreak`). Gói nhiều model nhất (Trọn bộ) mở sẵn.
+
 ## [2.68.0] — 2026-12-01
 
 ### Thêm — Bảng giá API 2Anh AI ngay trong trang Khoá API
