@@ -21,8 +21,11 @@ const RESERVED = /^(true|false|yes|no|on|off|null|~|[-+]?(\d[\d_]*(\.\d*)?|\.\d+
 // Đường dẫn được phép TẠO khối cha cấp 1 khi config.yaml chưa có (vd. VPS chưa có mục `agent:`).
 const CREATABLE_PARENT = new Set(['agent.reasoning_effort', 'image_gen.provider']);
 
-/** Giá trị → chữ YAML một dòng: chuỗi thường để trần, còn lại JSON (hợp lệ trong YAML); mảng thành [..]. */
+/** Giá trị → chữ YAML một dòng: chuỗi thường để trần, còn lại JSON (hợp lệ trong YAML); mảng thành [..], object thành {..}. */
 export function renderScalar(v) {
+  if (v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype) {
+    return `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${renderScalar(x)}`).join(', ')}}`;
+  }
   if (typeof v === 'boolean') return v ? 'true' : 'false';
   if (typeof v === 'number' && Number.isFinite(v)) return String(v);
   if (Array.isArray(v)) return `[${v.map((x) => renderScalar(x)).join(', ')}]`;

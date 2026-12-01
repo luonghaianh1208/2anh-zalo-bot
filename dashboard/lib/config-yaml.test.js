@@ -48,7 +48,11 @@ test('chữ YAML một dòng: chuỗi thường để trần, chuỗi đặc bi�
   assert.equal(renderScalar('a b: c'), '"a b: c"');
   assert.equal(renderScalar(false), 'false');
   assert.equal(renderScalar(['111', '333']), '["111", "333"]');
-  assert.throws(() => renderScalar({}), /không hợp lệ/);
+  assert.equal(renderScalar({}), '{}');
+  assert.equal(renderScalar({ provider: 'custom', key_env: 'K', n: 3 }), '{"provider": custom, "key_env": K, "n": 3}');
+  assert.equal(renderScalar([{ model: 'yes' }]), '[{"model": "yes"}]');
+  assert.throws(() => renderScalar(null), /không hợp lệ/);
+  assert.throws(() => renderScalar(new Date(0)), /không hợp lệ/);
   // Ký tự chỉ thị YAML ở đầu / dấu ":" ở cuối không được để trần.
   assert.equal(renderScalar('@scope/pkg'), '"@scope/pkg"');
   assert.equal(renderScalar('-y'), '"-y"');

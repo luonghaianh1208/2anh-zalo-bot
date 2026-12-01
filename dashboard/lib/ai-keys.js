@@ -16,7 +16,7 @@ const err = (statusCode, message) => Object.assign(new Error(message), { statusC
 const bearer = (v) => ({ Authorization: `Bearer ${v}` });
 /** Khoá quen thuộc: nhãn, tính năng dùng, cách kiểm tra (địa chỉ cố định). */
 export const REGISTRY = [
-  { key: MODEL_KEY, label: 'Cổng AI chính (9router…)', feature: 'Mọi câu trả lời của bot, giọng đọc, nghe giọng nói, trí nhớ' },
+  { key: MODEL_KEY, label: 'Cổng AI chính (API 2Anh AI, 9router…)', feature: 'Mọi câu trả lời của bot, giọng đọc, nghe giọng nói, trí nhớ' },
   { key: 'TAVILY_API_KEY', label: 'Tra web — Tavily', feature: 'Tìm kiếm thông tin trên mạng',
     test: (v) => ({ url: 'https://api.tavily.com/search', init: { method: 'POST', headers: { 'Content-Type': 'application/json', ...bearer(v) }, body: JSON.stringify({ query: 'ping', max_results: 1 }) } }) },
   { key: 'EXA_API_KEY', label: 'Tra web — Exa', feature: 'Tìm kiếm thông tin trên mạng',

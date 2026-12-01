@@ -120,3 +120,31 @@ test('Bảng giá 2Anh AI: chỉ Quản trị; trả các gói + model cổng đ
   const none = (await call('/api/admin/ai/shop-prices', { cookie: admin })).json;
   assert.deepEqual([none.ok, none.groups], [true, []]);
 });
+
+test('Cổng AI 2Anh: chỉ Quản trị; kiểm khoá trả model + giá shop, không lộ khoá; chuyển cổng bật cờ khởi động lại, Nhật ký chỉ ghi model', async (t) => {
+  const { deps } = withAi(t);
+  const KEY = 'sk-shop-0123456789abcdefWXYZ';
+  const applied = [];
+  deps.mainGateway = {
+    view: () => ({ url: 'https://api.2anhaieducation.pro.vn/v1', active: applied.length > 0, model: applied.at(-1)?.model || '2anhPRO', keySet: applied.length > 0, backups: [] }),
+    check: async (key) => { if (key !== KEY) throw Object.assign(new Error('Khoá không đúng'), { statusCode: 400 }); return { models: ['eco-glm-5.2', 'eco-x'] }; },
+    apply: async (body) => { applied.push(body); return { model: body.model, backups: body.backups || [] }; },
+  };
+  deps.shopPrices = { get: async () => ({ groups: [{ name: 'Trọn bộ', isDefault: true, items: [{ id: 'eco-glm-5.2', price: { unit: 'token', input: 700, output: 1400, min: 0 } }] }] }) };
+  const { call } = await startApp(t, deps);
+  const owner = await loginAs(t, deps, call, { username: 'khach', role: 'owner' });
+  assert.equal((await call('/api/admin/ai/gateway', { cookie: owner })).status, 403);
+  assert.equal((await call('/api/admin/ai/gateway', { method: 'PUT', cookie: owner, body: { key: KEY, model: 'eco-glm-5.2' } })).status, 403);
+  const admin = await loginAs(t, deps, call);
+  assert.equal((await call('/api/admin/ai/gateway/check', { method: 'POST', cookie: admin, body: { key: 'sai-0000000000' } })).status, 400);
+  const ck = (await call('/api/admin/ai/gateway/check', { method: 'POST', cookie: admin, body: { key: KEY } })).json;
+  assert.deepEqual([ck.models, Object.keys(ck.prices)], [['eco-glm-5.2', 'eco-x'], ['eco-glm-5.2']]);
+  assert.ok(!JSON.stringify(ck).includes(KEY));
+  const put = await call('/api/admin/ai/gateway', { method: 'PUT', cookie: admin, body: { key: KEY, model: 'eco-glm-5.2', backups: ['eco-x'] } });
+  assert.equal(put.status, 200);
+  assert.deepEqual([put.json.active, put.json.model], [true, 'eco-glm-5.2']);
+  assert.ok(deps.restartFlags.get().assistant, 'cần khởi động lại trợ lý');
+  const log = deps.activity.list().filter((e) => e.action === 'ai_gateway');
+  assert.deepEqual(log.map((e) => e.detail), ['eco-glm-5.2, eco-x']);
+  assert.ok(!JSON.stringify(deps.activity.list()).includes(KEY), 'Nhật ký không ghi khoá');
+});

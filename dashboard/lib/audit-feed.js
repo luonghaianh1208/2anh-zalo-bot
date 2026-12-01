@@ -96,6 +96,7 @@ export const ACTION_LABELS = {
   learned_memory_extract: 'Rút trí nhớ tự học ngay',
   // Giai đoạn 7B (spec §18.6)
   agent_model: 'Đổi model của trợ lý',
+  ai_gateway: 'Chuyển cổng AI chính sang API 2Anh AI',
   agent_reasoning: 'Đổi mức suy nghĩ của trợ lý',
   agent_soul: 'Sửa tính cách của trợ lý',
   agent_soul_restore: 'Khôi phục tính cách của trợ lý',

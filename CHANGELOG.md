@@ -2,6 +2,15 @@
 
 Theo chuẩn [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/).
 
+## [2.69.0] — 2026-12-01
+
+### Thêm — Một khoá 2Anh AI cho mọi tác vụ (cổng AI chính)
+
+- Đầu tab Khoá API có mục **Cổng AI chính — API 2Anh AI**: dán khoá shop → **Kiểm tra khoá** (hiện các model khoá gọi được, kèm giá, rẻ trước) → chọn model chính và tối đa 3 model dự phòng → **Dùng API 2Anh AI cho mọi tác vụ**.
+- Một lần bấm là cả bot dùng `https://api.2anhaieducation.pro.vn/v1`: trò chuyện, việc phụ (tóm tắt hội thoại, đọc ảnh, đặt tiêu đề…), model dự phòng khi model chính lỗi, vẽ ảnh, và danh sách của lệnh `/model` trong Zalo.
+- Lần sau đổi model chỉ cần để trống ô khoá (dùng khoá đã lưu). Khoá sai, hết số dư hay model ngoài gói thì báo rõ và không ghi gì.
+- Giọng đọc, nghe giọng nói và trí nhớ dài hạn có cấu hình riêng, không đổi theo.
+
 ## [2.68.1] — 2026-12-01
 
 ### Đổi — Bảng giá 2Anh AI lấy từ API bảng giá của shop

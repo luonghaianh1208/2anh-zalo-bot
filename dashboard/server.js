@@ -46,6 +46,7 @@ import { createAiKeys } from './lib/ai-keys.js';
 import { createAiModels } from './lib/ai-models.js';
 import { createMediaEngines } from './lib/media-engines.js';
 import { createShopPrices } from './lib/shop-prices.js';
+import { createMainGateway } from './lib/main-gateway.js';
 import { createBotUses } from './lib/bot-uses.js';
 import { createAiEvents } from './lib/ai-events.js';
 import { createAgentTrace } from './lib/agent-trace.js';
@@ -92,6 +93,7 @@ export function buildDeps({ env = process.env, sidecarRoot = join(here, '..'), i
   const owners = createOwnersStore({ envFile: paths.hermesEnvFile, sidecarEnvFile: paths.sidecarEnvFile, pendingFile: paths.pendingRestartFile, inheritedValue: inheritedOwners });
   const store = createStoreReader({ path: paths.sqliteFile });
   const people = createPeopleStore({ file: readEnvKey(paths.hermesEnvFile, 'ZALO_PEOPLE_FILE') || paths.peopleFile });
+  const aiKeys = createAiKeys({ envFile: paths.hermesEnvFile, configFile: paths.hermesConfigFile, poolFile: join(paths.hermesHome, 'zalo', 'key-pool.json') });
   return {
     paths, config, sidecar, linker,
     store,
@@ -146,7 +148,8 @@ export function buildDeps({ env = process.env, sidecarRoot = join(here, '..'), i
       foldersFile: join(paths.hermesHome, 'zalo', 'kb-folders.json') }),
     insightAi: createInsightAi({ dir: paths.insightDir }),
     agentConfig: createAgentConfig({ configFile: paths.hermesConfigFile, envValue: (k) => readEnvKey(paths.hermesEnvFile, k) }),
-    aiKeys: createAiKeys({ envFile: paths.hermesEnvFile, configFile: paths.hermesConfigFile, poolFile: join(paths.hermesHome, 'zalo', 'key-pool.json') }),
+    aiKeys,
+    mainGateway: createMainGateway({ configFile: paths.hermesConfigFile, envFile: paths.hermesEnvFile, aiKeys }),
     aiModels: createAiModels({ configFile: paths.hermesConfigFile, envValue: (k) => readEnvKey(paths.hermesEnvFile, k) }),
     mediaEngines: createMediaEngines({ hermesHome: paths.hermesHome, configFile: paths.hermesConfigFile, envFile: paths.hermesEnvFile }),
     shopPrices: createShopPrices({ cacheFile: join(paths.dataDir, 'shop-prices.json') }),

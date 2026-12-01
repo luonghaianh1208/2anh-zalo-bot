@@ -5,7 +5,7 @@ import express from 'express';
 import { requireAuth, requireRole } from '../lib/http-guards.js';
 import { priceFor, SHOP_PRICES_PAGE } from '../lib/shop-prices.js';
 
-export function aiConfigRoutes({ aiKeys, aiModels, agentConfig, mediaEngines, shopPrices, restartFlags, activity }) {
+export function aiConfigRoutes({ aiKeys, aiModels, agentConfig, mediaEngines, shopPrices, mainGateway, restartFlags, activity }) {
   const r = express.Router();
   const guard = [requireAuth, requireRole('admin')];
   const fail = (res, err, fallback) => {
@@ -41,6 +41,28 @@ export function aiConfigRoutes({ aiKeys, aiModels, agentConfig, mediaEngines, sh
         current: agentConfig.view().model, models });
     } catch (err) { fail(res, err, 'Chưa đọc được bảng giá.'); }
   });
+  // Cổng AI chính = API 2Anh AI: một khoá cho chat, việc phụ, dự phòng, vẽ ảnh (lib/main-gateway.js).
+  if (mainGateway) {
+    r.get('/admin/ai/gateway', ...guard, (req, res) => {
+      try { res.json({ ok: true, ...mainGateway.view() }); } catch (err) { fail(res, err, 'Chưa đọc được cổng AI.'); }
+    });
+    r.post('/admin/ai/gateway/check', ...guard, async (req, res) => {
+      try {
+        const { models } = await mainGateway.check(req.body?.key);
+        const shop = shopPrices ? await shopPrices.get() : null;
+        const prices = Object.fromEntries(models.map((id) => [id, shop ? priceFor(id, shop.groups) : null]).filter(([, p]) => p));
+        res.json({ ok: true, models, prices });
+      } catch (err) { fail(res, err, 'Chưa kiểm tra được khoá.'); }
+    });
+    r.put('/admin/ai/gateway', ...guard, async (req, res) => {
+      try {
+        const { model, backups } = await mainGateway.apply({ key: req.body?.key, model: req.body?.model, backups: req.body?.backups });
+        restartFlags?.mark('assistant', 'Cổng AI 2Anh');
+        log(req, 'ai_gateway', [model, ...backups].join(', '));
+        res.json({ ok: true, ...mainGateway.view() });
+      } catch (err) { fail(res, err, 'Chưa chuyển được cổng AI — thử lại.'); }
+    });
+  }
   r.put('/admin/ai/model', ...guard, async (req, res) => {
     try {
       const before = agentConfig.view().model;

@@ -9,6 +9,7 @@ import { modelOptions } from './agent.js';
 import { FreeApis } from './free-apis.js';
 import { Media } from './media.js';
 import { ShopPrices } from './shop-prices.js';
+import { GatewayBox } from './gateway.js';
 import { TYPICAL_CALL, priceRows, priceSentence, shortPrice, vnd } from '../model-price.js';
 
 const fmtMs = (ms) => (ms < 1000 ? `${ms} ms` : `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(ms / 1000)} giây`);
@@ -191,7 +192,8 @@ function Keys({ onRestart }) {
     ${k.editable ? html`<button type="button" class="btn btn-secondary btn-sm" aria-label=${`Quản lý khoá ${k.label}`} onClick=${() => setOpen({ row: k })}>${k.set ? 'Quản lý khoá' : 'Đặt khoá'}</button>` : null}
     ${tests[k.key] ? html`<p class=${`ai-result row-full ${tests[k.key].ok ? 'is-ok' : 'is-bad'}`} role="status">${resultText(tests[k.key])}</p>` : null}
   </li>`;
-  return html`<${Live} error=${msg.error} ok=${msg.ok} />
+  return html`<${GatewayBox} onChanged=${onRestart} />
+    <${Live} error=${msg.error} ok=${msg.ok} />
     <div class="toolbar"><label class="sr-only" for="key-q">Tìm khoá</label>
       <input id="key-q" type="search" placeholder="Tìm theo dịch vụ, tính năng…" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
       ${data.available.length ? html`<button type="button" class="btn btn-primary btn-sm" onClick=${() => setOpen({ row: null })}><${Icon} name="plus" size=${14} /> Thêm khoá dịch vụ</button>` : null}</div>
