@@ -31,7 +31,7 @@ export function itemPrice(m) {
 export function parseShopPrices(d) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.goi) || !Array.isArray(d.models)) return null;
   const items = d.models.filter((m) => MODEL_ID.test(String(m?.model || ''))).map((m) => ({
-    id: m.model, price: itemPrice(m), vendor: text(m.hang, 30),
+    id: m.model, price: itemPrice(m), vendor: text(m.hang, 30), context: num(m.context) || null,
     tags: (Array.isArray(m.nhan) ? m.nhan : []).map((t) => text(t, 24)).filter(Boolean).slice(0, 4),
     in: (Array.isArray(m.goi) ? m.goi : []).map(String),
   })).filter((it) => it.price).slice(0, 500);
@@ -76,5 +76,11 @@ export function priceFor(id, groups) {
   const name = String(id || '');
   const short = name.startsWith('2anh/') ? name.slice(5) : name;
   for (const g of groups || []) for (const it of g.items) if (it.id === name || it.id === short) return it.price;
+  return null;
+}
+
+/** Số token tối đa model nhận vào, theo bảng giá shop (trường `context`); không có thì null. */
+export function contextFor(id, groups) {
+  for (const g of groups || []) for (const it of g.items) if (it.id === id && it.context) return it.context;
   return null;
 }

@@ -94,6 +94,7 @@ export function buildDeps({ env = process.env, sidecarRoot = join(here, '..'), i
   const store = createStoreReader({ path: paths.sqliteFile });
   const people = createPeopleStore({ file: readEnvKey(paths.hermesEnvFile, 'ZALO_PEOPLE_FILE') || paths.peopleFile });
   const aiKeys = createAiKeys({ envFile: paths.hermesEnvFile, configFile: paths.hermesConfigFile, poolFile: join(paths.hermesHome, 'zalo', 'key-pool.json') });
+  const shopPrices = createShopPrices({ cacheFile: join(paths.dataDir, 'shop-prices.json') });
   return {
     paths, config, sidecar, linker,
     store,
@@ -149,10 +150,10 @@ export function buildDeps({ env = process.env, sidecarRoot = join(here, '..'), i
     insightAi: createInsightAi({ dir: paths.insightDir }),
     agentConfig: createAgentConfig({ configFile: paths.hermesConfigFile, envValue: (k) => readEnvKey(paths.hermesEnvFile, k) }),
     aiKeys,
-    mainGateway: createMainGateway({ configFile: paths.hermesConfigFile, envFile: paths.hermesEnvFile, aiKeys }),
+    mainGateway: createMainGateway({ configFile: paths.hermesConfigFile, envFile: paths.hermesEnvFile, aiKeys, shopPrices }),
     aiModels: createAiModels({ configFile: paths.hermesConfigFile, envValue: (k) => readEnvKey(paths.hermesEnvFile, k) }),
     mediaEngines: createMediaEngines({ hermesHome: paths.hermesHome, configFile: paths.hermesConfigFile, envFile: paths.hermesEnvFile }),
-    shopPrices: createShopPrices({ cacheFile: join(paths.dataDir, 'shop-prices.json') }),
+    shopPrices,
     soulPresetsFile: join(paths.hermesHome, 'zalo', 'soul-presets.json'),
     soul: createSoul({ hermesHome: paths.hermesHome, historyDir: paths.soulHistoryDir }),
     toolsManifestFile: paths.toolsManifestFile,

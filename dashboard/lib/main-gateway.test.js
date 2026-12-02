@@ -44,7 +44,11 @@ image_gen:
   provider: openai-codex
 `;
 
-function setup(t, { status = 200, models = MODELS } = {}) {
+const SHOP_GROUPS = [{ name: 'Trọn bộ', items: [
+  { id: 'eco-deepseek-v4.1-flash-1017', context: 1000000 }, { id: 'eco-glm-5.2', context: 200000 },
+  { id: 'eco-gemini-3.1-flash-lite', context: 1000000 }, { id: 'eco-qwen3.8-max', context: null }] }];
+
+function setup(t, { status = 200, models = MODELS, shopPrices = { get: async () => ({ groups: SHOP_GROUPS }) } } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'gw-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const configFile = join(dir, 'config.yaml');
@@ -57,7 +61,7 @@ function setup(t, { status = 200, models = MODELS } = {}) {
     return { ok: status === 200, status, json: async () => ({ data: models.map((id) => ({ id })) }) };
   };
   const aiKeys = createAiKeys({ envFile, configFile, poolFile: join(dir, 'key-pool.json') });
-  return { dir, configFile, envFile, calls, gw: createMainGateway({ configFile, envFile, aiKeys, fetchImpl }) };
+  return { dir, configFile, envFile, calls, gw: createMainGateway({ configFile, envFile, aiKeys, shopPrices, fetchImpl }) };
 }
 
 test('cổng 2Anh: một khoá cho mọi tác vụ — model chính, việc phụ trỏ cổng riêng, dự phòng, vẽ ảnh, lệnh /model', async (t) => {
@@ -69,7 +73,8 @@ test('cổng 2Anh: một khoá cho mọi tác vụ — model chính, việc ph�
   const text = readFileSync(configFile, 'utf8');
   assert.match(text, /^# cấu hình tay — giữ chú thích/, 'giữ chú thích');
   const c = YAML.parse(text);
-  assert.deepEqual(c.model, { provider: 'custom', default: 'eco-deepseek-v4.1-flash-1017', context_length: 128000, base_url: SHOP_API, api_key: KEY });
+  assert.deepEqual(c.model, { provider: 'custom', default: 'eco-deepseek-v4.1-flash-1017', context_length: 200000, base_url: SHOP_API, api_key: KEY },
+    'ngữ cảnh = số nhỏ nhất của model chính + dự phòng theo bảng giá (glm 200.000)');
   assert.deepEqual(c.auxiliary.vision, { provider: 'custom', model: 'eco-deepseek-v4.1-flash-1017', base_url: SHOP_API, api_key: KEY });
   assert.deepEqual(c.auxiliary.compression, { provider: 'custom', model: 'eco-deepseek-v4.1-flash-1017', base_url: SHOP_API, key_env: 'SHOP_2ANH_API_KEY' });
   assert.deepEqual(c.auxiliary.tts_audio_tags, { model: 'gemini-flash' }, 'việc phụ không trỏ cổng riêng thì để nguyên');
@@ -89,6 +94,15 @@ test('cổng 2Anh: một khoá cho mọi tác vụ — model chính, việc ph�
   await gw.apply({ key: '', model: 'eco-qwen3.8-max', backups: [] });
   const c2 = YAML.parse(readFileSync(configFile, 'utf8'));
   assert.deepEqual([c2.model.default, c2.model.api_key, c2.fallback_providers, c2.fallback_model], ['eco-qwen3.8-max', KEY, [], {}]);
+  assert.equal(c2.model.context_length, 128000, 'bảng giá không ghi ngữ cảnh → 128.000');
+  await gw.apply({ key: '', model: 'eco-deepseek-v4.1-flash-1017', backups: ['eco-gemini-3.1-flash-lite'] });
+  assert.equal(YAML.parse(readFileSync(configFile, 'utf8')).model.context_length, 256000, 'model 1 triệu token → trần 256.000');
+});
+
+test('cổng 2Anh: bảng giá shop lỗi vẫn áp dụng được, ngữ cảnh 128.000', async (t) => {
+  const { gw, configFile } = setup(t, { shopPrices: { get: async () => { throw new Error('mạng'); } } });
+  await gw.apply({ key: KEY, model: 'eco-glm-5.2' });
+  assert.equal(YAML.parse(readFileSync(configFile, 'utf8')).model.context_length, 128000);
 });
 
 test('cổng 2Anh: kiểm hết rồi mới ghi — khoá sai/hết tiền, model ngoài danh sách, quá 3 dự phòng, chưa có khoá', async (t) => {

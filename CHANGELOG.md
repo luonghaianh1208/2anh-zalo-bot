@@ -2,6 +2,13 @@
 
 Theo chuẩn [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/).
 
+## [2.69.1] — 2026-12-02
+
+### Sửa — Bot không còn báo "Context compression deferred…" liên tục sau khi chuyển sang cổng 2Anh
+
+- Bản 2.69.0 đặt giới hạn ngữ cảnh cố định 128.000 token, thấp hơn nhiều so với sức của model (deepseek-v4.1-flash nhận 1 triệu). Cuộc trò chuyện dài vì thế bị nén gần như mỗi lượt và bot gửi thông báo "Context compression deferred — summary still streaming".
+- Nay khi bấm **Dùng API 2Anh AI cho mọi tác vụ**, giới hạn lấy theo bảng giá shop: số nhỏ nhất giữa model chính và các model dự phòng, tối đa 256.000 để mỗi lượt không quá đắt. Bảng giá không ghi thì vẫn để 128.000.
+
 ## [2.69.0] — 2026-12-01
 
 ### Thêm — Một khoá 2Anh AI cho mọi tác vụ (cổng AI chính)

@@ -13,17 +13,27 @@
 import { readConfigYaml, editConfigYaml } from './config-yaml.js';
 import { readEnvAll, SECRET_VALUE, writeEnvKeys } from './env-file.js';
 import { IMAGE_KEY } from './ai-keys.js';
+import { contextFor } from './shop-prices.js';
 
 export const SHOP_API = 'https://api.2anhaieducation.pro.vn/v1';
 const KEY_NAME = IMAGE_KEY;            // SHOP_2ANH_API_KEY — một khoá cho chat, việc phụ, dự phòng, vẽ ảnh
 const MODEL_RE = /^[A-Za-z0-9._:/@+-]{1,120}$/;
 const MAX_BACKUPS = 3;
-// Shop công bố cho khách: hầu hết model nhận tối đa 128.000 token vào (docs › cấu hình client).
-const CONTEXT_LENGTH = 128000;
+// Giới hạn ngữ cảnh = số nhỏ nhất của model chính và các model dự phòng theo bảng giá shop (trường `context`), trần
+// 256.000 để mỗi lượt không quá đắt; bảng giá không ghi thì 128.000 (mức docs shop công bố cho hầu hết model).
+// Đặt thấp hơn sức model là cuộc trò chuyện dài bị nén liên tục ("Context compression deferred…").
+const CONTEXT_MAX = 256000;
+const CONTEXT_UNKNOWN = 128000;
 const err = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 const isShop = (url) => String(url || '').replace(/\/+$/, '') === SHOP_API;
 
-export function createMainGateway({ configFile, envFile, aiKeys, fetchImpl = fetch }) {
+export function createMainGateway({ configFile, envFile, aiKeys, shopPrices, fetchImpl = fetch }) {
+  async function contextLength(ids) {
+    let groups = null;
+    try { groups = (await shopPrices?.get())?.groups; } catch { /* bảng giá chỉ để tham khảo */ }
+    const known = ids.map((id) => contextFor(id, groups)).filter(Boolean);
+    return known.length === ids.length ? Math.min(CONTEXT_MAX, ...known) : Math.min(CONTEXT_UNKNOWN, ...known);
+  }
   const savedKey = () => String(readEnvAll(envFile)[KEY_NAME] || '');
   /** Model khoá này gọi được (GET /models). Khoá sai → 400 kèm cách sửa; shop không trả lời → 502. */
   async function models(key) {
@@ -76,7 +86,7 @@ export function createMainGateway({ configFile, envFile, aiKeys, fetchImpl = fet
         { path: ['model', 'base_url'], value: SHOP_API },
         { path: ['model', 'api_key'], value: k },
         { path: ['model', 'default'], value: main },
-        { path: ['model', 'context_length'], value: CONTEXT_LENGTH },
+        { path: ['model', 'context_length'], value: await contextLength([main, ...extra]) },
       ];
       for (const [task, v] of Object.entries(c.auxiliary && typeof c.auxiliary === 'object' ? c.auxiliary : {})) {
         if (!v || typeof v !== 'object' || !v.base_url) continue;   // không trỏ cổng riêng → vốn theo model chính
