@@ -82,7 +82,8 @@ export function createEduflow({
   let failures = 0;
   let blockedUntil = 0;
   let authBlocked = false;
-  let lastLogAt = -Infinity;
+  const lastLogAt = new Map();
+  let lastFailPermanent = false;
   let lastSendAt = -Infinity;
   const sendTimes = [];
   const pendingResults = [];
@@ -100,10 +101,10 @@ export function createEduflow({
     }
   }
 
-  function logThrottled(level, msg) {
+  function logThrottled(level, msg, key = 'general') {
     const t = now();
-    if (t - lastLogAt < LOG_THROTTLE_MS) return;
-    lastLogAt = t;
+    if (t - (lastLogAt.get(key) ?? -Infinity) < LOG_THROTTLE_MS) return;
+    lastLogAt.set(key, t);
     log[level]?.(`[eduflow] ${msg}`);
   }
 
@@ -127,6 +128,7 @@ export function createEduflow({
   /** POST JSON. Trả dữ liệu đã parse, hoặc null nếu lỗi / đang chờ lùi. */
   async function post(path, body, { force = false } = {}) {
     if (!enabled) return null;
+    lastFailPermanent = false;
     if (authBlocked && !force) return null;
     if (now() < blockedUntil) return null;
     let res;
@@ -143,7 +145,7 @@ export function createEduflow({
     }
     if (res.status === 401) {
       authBlocked = true;
-      logThrottled('error', 'khoá EduFlow sai hoặc đã bị thu hồi — ngừng gọi cho đến lần heartbeat sau');
+      logThrottled('error', 'khoá EduFlow sai hoặc đã bị thu hồi — ngừng gọi cho đến lần heartbeat sau', 'auth');
       return null;
     }
     if (res.status === 429 || res.status >= 500) {
@@ -152,6 +154,7 @@ export function createEduflow({
       return null;
     }
     if (!res.ok) {
+      lastFailPermanent = true;
       logThrottled('warn', `EduFlow từ chối ${path}: ${res.status}`);
       return null;
     }
@@ -282,7 +285,11 @@ export function createEduflow({
   async function flushResults() {
     while (pendingResults.length) {
       const data = await post('/outbox/result', pendingResults[0]);
-      if (!data) return;
+      if (!data) {
+        if (!lastFailPermanent) return;
+        const dropped = pendingResults[0];
+        log.warn?.(`[eduflow] bỏ báo kết quả tin ${dropped.id}: EduFlow từ chối vĩnh viễn`);
+      }
       pendingResults.shift();
     }
   }

@@ -238,3 +238,47 @@ test('onGroupEvent: bot vào nhóm → bot_joined; bot bị rời → bot_left; 
   assert.deepEqual(types, ['bot_joined', 'bot_left', 'members_left']);
   assert.equal(calls[0].body.groupName, 'Lớp X');
 });
+
+const MSG_ID = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+
+test('result trả 403 → bị bỏ, result kế tiếp vẫn được báo', async () => {
+  let n = 0;
+  const { eduflow, calls } = setup({ routes: {
+    '/outbox/claim': claimRoute(2),
+    '/outbox/result': () => (++n === 1 ? jsonRes({ error: 'forbidden' }, 403) : jsonRes({ result: 'ok' })),
+  } });
+  await eduflow.drainOutbox();
+  const posted = calls.filter((c) => c.path === '/outbox/result').map((c) => c.body.id);
+  assert.deepEqual(posted, [MSG_ID(0), MSG_ID(1)]);
+});
+
+test('result trả 500 → giữ trong hàng đợi và thử lại', async () => {
+  let status = 500;
+  const { eduflow, calls, advance } = setup({ routes: {
+    '/outbox/claim': (() => { let first = true; return () => { if (first) { first = false; return claimRoute(1)(); } return jsonRes({ messages: [] }); }; })(),
+    '/outbox/result': () => jsonRes({ result: 'ok' }, status),
+  } });
+  await eduflow.drainOutbox();
+  advance(5000);
+  status = 200;
+  await eduflow.drainOutbox();
+  const posted = calls.filter((c) => c.path === '/outbox/result').map((c) => c.body.id);
+  assert.deepEqual(posted, [MSG_ID(0), MSG_ID(0)]);
+});
+
+test('log 401 vẫn hiện ngay sau một cảnh báo mạng', async () => {
+  const warns = [];
+  const errors = [];
+  let fail = true;
+  const { eduflow, advance } = setup({
+    routes: { '/heartbeat': () => { if (fail) throw new Error('ECONNRESET'); return jsonRes({}, 401); } },
+    extra: { log: { warn: (m) => warns.push(m), error: (m) => errors.push(m), log() {} } },
+  });
+  await eduflow.heartbeat();
+  assert.equal(warns.length, 1);
+  fail = false;
+  advance(5000);
+  await eduflow.heartbeat();
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /khoá EduFlow sai hoặc đã bị thu hồi/);
+});
