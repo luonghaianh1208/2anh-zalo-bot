@@ -12,6 +12,9 @@ import { dirname } from 'path';
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Khớp findLinkCode phía EduFlow: LK + tối đa 3 phân cách + 6 ký tự, có ranh giới hai phía.
 const LINK_CODE_RE = new RegExp(`(?<![A-Z0-9])LK[\\s._-]{0,3}([${CODE_ALPHABET}]{6})(?![A-Z0-9])`);
+// Nhóm chưa liên kết (nhóm cộng đồng): chỉ coi là mã khi CẢ tin là đúng một mã (spec §7.1),
+// để câu như "ai có lk camera không" vẫn đi Hermes và bot không trả lời "Mã không đúng…".
+const EXACT_LINK_CODE_RE = new RegExp(`^LK[\\s._-]{0,3}([${CODE_ALPHABET}]{6})$`);
 
 const MAX_TEXT_LEN = 60;
 const CLAIM_LIMIT = 5;
@@ -21,6 +24,8 @@ const SEND_WINDOW_MS = 60_000;
 const BACKOFF_START_MS = 5000;
 const BACKOFF_MAX_MS = 300_000;
 const LOG_THROTTLE_MS = 60_000;
+const FETCH_TIMEOUT_MS = 15_000;
+const FAIL_REPLY_COOLDOWN_MS = 60_000;
 const MEMBERS_CAP = 200;
 const MAX_MENTIONS = 30;
 const HEARTBEAT_EVERY_MS = 60_000;
@@ -38,6 +43,11 @@ function findLinkCode(text) {
   const s = String(text ?? '');
   if (s.trim().length > MAX_TEXT_LEN) return null;
   const m = s.toUpperCase().match(LINK_CODE_RE);
+  return m ? `LK${m[1]}` : null;
+}
+
+function findExactLinkCode(text) {
+  const m = String(text ?? '').trim().toUpperCase().match(EXACT_LINK_CODE_RE);
   return m ? `LK${m[1]}` : null;
 }
 
@@ -66,6 +76,7 @@ export function createEduflow({
   selfUid = '',
   sendText,
   acquire = async () => {},
+  onBotJoined = () => {},
   now = Date.now,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   dataFile = 'data/eduflow-groups.json',
@@ -89,6 +100,7 @@ export function createEduflow({
   const pendingResults = [];
   let draining = false;
   let timers = [];
+  const failReplyAt = new Map();
 
   if (enabled) {
     try {
@@ -137,9 +149,10 @@ export function createEduflow({
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
     } catch (err) {
-      fail();
+      fail(); // gồm cả quá 15 s (TimeoutError) — coi như lỗi mạng tạm thời
       logThrottled('warn', `lỗi mạng khi gọi ${path}: ${err?.message || err}`);
       return null;
     }
@@ -195,9 +208,10 @@ export function createEduflow({
 
   async function handleGroupMessage({ threadId, senderUid, senderName, content, groupName } = {}) {
     if (!enabled) return;
-    const code = findLinkCode(content);
-    if (!code) return;
     const groupId = String(threadId);
+    // Nhóm đã liên kết: tin nào cũng tới đây, giữ cách nhận mã cũ. Nhóm khác: chỉ khi cả tin là mã.
+    const code = linked.has(groupId) ? findLinkCode(content) : findExactLinkCode(content);
+    if (!code) return;
     const data = await post('/groups/link', {
       groupId,
       groupName: String(groupName || groupId).slice(0, 200),
@@ -213,9 +227,19 @@ export function createEduflow({
       saveCache();
     } else {
       reply = REPLIES[data.reason];
+      // Tối đa một câu báo lỗi mỗi nhóm mỗi 60 s, tránh bot spam khi có người gửi mã sai liên tục.
+      if (reply) {
+        const t = now();
+        if (t - (failReplyAt.get(groupId) ?? -Infinity) < FAIL_REPLY_COOLDOWN_MS) reply = null;
+        else {
+          failReplyAt.set(groupId, t);
+          if (failReplyAt.size > 500) failReplyAt.delete(failReplyAt.keys().next().value);
+        }
+      }
     }
     if (reply) {
       try {
+        await acquire();
         await sendText({ threadId: groupId, threadType: THREAD_GROUP, text: reply, mentions: [] });
       } catch (err) {
         log.warn?.(`[eduflow] không gửi được phản hồi liên kết: ${err?.message || err}`);
@@ -240,7 +264,10 @@ export function createEduflow({
     if (selfIn) {
       const botType = type === 'join' ? 'bot_joined' : 'bot_left';
       await post('/groups/event', { groupId, ...(groupName ? { groupName } : {}), type: botType });
-      if (botType === 'bot_joined') await syncMembers(groupId);
+      if (botType === 'bot_joined') {
+        try { onBotJoined(groupId); } catch { /* chỉ là xoá đệm */ }
+        await syncMembers(groupId);
+      }
       else if (linked.delete(groupId)) saveCache();
       return;
     }
@@ -362,7 +389,7 @@ export function createEduflow({
   return {
     enabled,
     isLinked: (groupId) => enabled && linked.has(String(groupId)),
-    isLinkCode: (text) => findLinkCode(text) !== null,
+    isLinkCode: (text) => findExactLinkCode(text) !== null,
     handleGroupMessage,
     onGroupEvent,
     heartbeat,

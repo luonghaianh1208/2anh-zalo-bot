@@ -537,3 +537,24 @@ test('createEduflow thật: join có selfUid → POST /groups/event type bot_joi
   assert.equal(posts.find((p) => p.path === '/groups/event').body.type, 'bot_joined');
   cleanup();
 });
+
+test('createEduflow thật, nhóm chưa liên kết: "ai có lk camera không" vẫn vào lịch sử và tới Hermes, không gọi EduFlow', async (t) => {
+  const posts = [];
+  const eduflow = createEduflow({
+    env: { EDUFLOW_API_URL: 'https://eduflow.test', EDUFLOW_API_KEY: 'efb_' + 'x'.repeat(40) },
+    fetchImpl: async (url, init) => {
+      posts.push({ path: url.replace('https://eduflow.test/api/bot/v1', ''), body: JSON.parse(init.body) });
+      return { status: 200, ok: true, json: async () => ({ ok: false, reason: 'invalid_code' }) };
+    },
+    selfUid: 'bot-uid',
+    sendText: async () => {},
+    dataFile: join(mkdtempSync(join(tmpdir(), 'bh-ef-')), 'g.json'),
+    log: { warn() {}, error() {}, log() {} },
+  });
+  const { listener, server, store } = await harness(t, { eduflow });
+  const forwarded = await attachHermes(t, server);
+  listener.emit('message', incoming({ text: 'ai có lk camera không', senderUid: 'u-7', threadId: 'group-cam', type: ThreadType.Group }));
+  await waitFor(() => forwarded.length === 1, 'Hermes nhận tin');
+  assert.equal(posts.length, 0);
+  assert.equal(store.getHistory('bot-uid', 'group-cam', 1, 10).length, 1);
+});

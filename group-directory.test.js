@@ -51,3 +51,15 @@ test('nhiều list() đồng thời dùng chung một lần tải', async () => 
   await Promise.all([dir.list(), dir.list(), dir.list()]);
   assert.deepEqual(api.calls, { all: 1, info: 1 });
 });
+
+test('list({ fresh: true }) bỏ qua đệm, tải mới và cập nhật đệm', async () => {
+  const api = fakeApi();
+  let t = 0;
+  const dir = createGroupDirectory({ getApi: () => api, now: () => t });
+  await dir.list();
+  t = 60_000;
+  await dir.list({ fresh: true });
+  assert.equal(api.calls.all, 2);
+  await dir.list();
+  assert.equal(api.calls.all, 2);
+});

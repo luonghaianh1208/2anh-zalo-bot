@@ -50,10 +50,15 @@ test('thiếu EDUFLOW_API_KEY → enabled=false, isLinked=false', async () => {
   assert.equal(calls.length, 0);
 });
 
-test('isLinkCode: tin ngắn có mã true; chuỗi 61 ký tự false', () => {
+test('isLinkCode: chỉ true khi cả tin là đúng một mã; chuỗi 61 ký tự false', () => {
   const { eduflow } = setup();
-  assert.equal(eduflow.isLinkCode('mã lớp: lk 7k3q9a ạ'), true);
+  assert.equal(eduflow.isLinkCode('mã lớp: lk 7k3q9a ạ'), false);
+  assert.equal(eduflow.isLinkCode('ai có lk camera không'), false);
+  assert.equal(eduflow.isLinkCode('LK 7K3Q9A'), true);
+  assert.equal(eduflow.isLinkCode('  lk-7k3q9a \n'), true);
   assert.equal(eduflow.isLinkCode('LK7K3Q9A'), true);
+  assert.equal(eduflow.isLinkCode('LK7K3Q9AB'), false);
+  assert.equal(eduflow.isLinkCode('LK7K3Q0A'), false); // 0 không thuộc bảng ký tự
   assert.equal(eduflow.isLinkCode('xin chào cả nhóm'), false);
   const long = 'LK7K3Q9A cả nhóm nhớ nộp bài nhé ' + 'a'.repeat(28);
   assert.equal(eduflow.isLinkCode('LK7K3Q9A ' + 'x'.repeat(52)), false);
@@ -281,4 +286,87 @@ test('log 401 vẫn hiện ngay sau một cảnh báo mạng', async () => {
   await eduflow.heartbeat();
   assert.equal(errors.length, 1);
   assert.match(errors[0], /khoá EduFlow sai hoặc đã bị thu hồi/);
+});
+
+test('nhóm chưa liên kết: tin có chữ "lk" lẫn trong câu → không gọi /groups/link, không trả lời', async () => {
+  const { eduflow, calls, sent } = setup();
+  await eduflow.handleGroupMessage(msg('ai có lk camera không'));
+  await eduflow.handleGroupMessage(msg('mã lớp: LK7K3Q9A ạ'));
+  assert.equal(calls.length, 0);
+  assert.equal(sent.length, 0);
+});
+
+test('nhóm đã liên kết: mã nằm trong câu vẫn được gửi /groups/link như cũ', async () => {
+  const { eduflow, calls } = setup({
+    routes: { '/heartbeat': jsonRes({ linkedGroupIds: [GROUP] }), '/groups/link': jsonRes({ ok: false, reason: 'group_taken' }) },
+  });
+  await eduflow.heartbeat();
+  await eduflow.handleGroupMessage(msg('mã lớp mới: LK7K3Q9A ạ'));
+  assert.equal(calls.filter((c) => c.path === '/groups/link').length, 1);
+});
+
+test('phản hồi liên kết: acquire() được gọi trước khi gửi', async () => {
+  const order = [];
+  const { eduflow } = setup({
+    routes: { '/groups/link': jsonRes({ ok: false, reason: 'invalid_code' }) },
+    extra: {
+      acquire: async () => { order.push('acquire'); },
+      sendText: async () => { order.push('send'); },
+    },
+  });
+  await eduflow.handleGroupMessage(msg('LK7K3Q9A'));
+  assert.deepEqual(order, ['acquire', 'send']);
+});
+
+test('hai mã sai trong 10 s cùng nhóm → chỉ một câu trả lời; sau 60 s trả lời lại', async () => {
+  const { eduflow, calls, sent, advance } = setup({ routes: { '/groups/link': jsonRes({ ok: false, reason: 'invalid_code' }) } });
+  await eduflow.handleGroupMessage(msg('LK7K3Q9A'));
+  advance(10_000);
+  await eduflow.handleGroupMessage(msg('LK7K3Q9B'));
+  assert.equal(calls.filter((c) => c.path === '/groups/link').length, 2);
+  assert.equal(sent.length, 1);
+  advance(60_000);
+  await eduflow.handleGroupMessage(msg('LK7K3Q9C'));
+  assert.equal(sent.length, 2);
+});
+
+test('hạn chế câu trả lời lỗi tính riêng từng nhóm; câu thành công không bị chặn', async () => {
+  let ok = false;
+  const { eduflow, sent } = setup({
+    routes: { '/groups/link': () => jsonRes(ok ? { ok: true, className: 'Hoá 12A' } : { ok: false, reason: 'invalid_code' }) },
+  });
+  await eduflow.handleGroupMessage(msg('LK7K3Q9A'));
+  await eduflow.handleGroupMessage({ ...msg('LK7K3Q9A'), threadId: '888' });
+  assert.equal(sent.length, 2);
+  ok = true;
+  await eduflow.handleGroupMessage(msg('LK7K3Q9D'));
+  assert.equal(sent.length, 3);
+  assert.match(sent[2].text, /^✅/);
+});
+
+test('fetch hết thời gian (TimeoutError/AbortError) → lỗi tạm, lùi 5 s; fetch có signal', async () => {
+  let seenSignal = null;
+  const { eduflow } = setup({
+    routes: {},
+    extra: {
+      fetchImpl: async (url, init) => {
+        seenSignal = init.signal;
+        const err = new Error('The operation was aborted due to timeout');
+        err.name = 'TimeoutError';
+        throw err;
+      },
+    },
+  });
+  await eduflow.heartbeat();
+  assert.ok(seenSignal instanceof AbortSignal);
+  assert.equal(eduflow.state().backoffMs, 5000);
+  assert.equal(eduflow.state().authBlocked, false);
+});
+
+test('bot được thêm vào nhóm → gọi onBotJoined để xoá đệm danh sách nhóm', async () => {
+  const joined = [];
+  const { eduflow } = setup({ extra: { onBotJoined: (id) => joined.push(id) } });
+  await eduflow.onGroupEvent({ type: 'join', threadId: GROUP, data: { updateMembers: [{ id: '99', dName: 'Bot' }] } });
+  await eduflow.onGroupEvent({ type: 'join', threadId: GROUP, data: { updateMembers: [{ id: '5', dName: 'Lan' }] } });
+  assert.deepEqual(joined, [GROUP]);
 });

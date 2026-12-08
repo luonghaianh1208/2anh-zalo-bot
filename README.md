@@ -794,7 +794,9 @@ Tuỳ chọn, dành cho trung tâm dùng EduFlow để quản lý lớp dạy th
 
 Tạo khoá ở trang `/admin/bot` trên EduFlow; khoá chỉ hiện một lần nên hãy chép lại ngay và không chia sẻ. Khởi động lại sidecar sau khi đặt biến.
 
-Hành vi với nhóm lớp: thầy/cô gửi mã liên kết (dạng `LK` + 6 ký tự, lấy ở trang lớp) vào nhóm để liên kết nhóm với lớp. Từ lúc liên kết, mọi tin của nhóm đó chỉ đi tới EduFlow: không được lưu vào lịch sử cục bộ của sidecar, không chuyển cho Hermes (kể cả khi tag bot), và bot không gửi lời chào thành viên mới ở nhóm đó. Nhóm chưa liên kết vẫn xử lý như trước.
+Hành vi với nhóm lớp: thầy/cô gửi mã liên kết (dạng `LK` + 6 ký tự, lấy ở trang lớp) vào nhóm để liên kết nhóm với lớp; tin phải chỉ gồm đúng mã đó (ví dụ `LK 7K3Q9A`), câu có lẫn chữ khác không được coi là mã. Mã sai thì bot báo lại tối đa một lần mỗi phút cho mỗi nhóm. Từ lúc liên kết, tin mới mà thành viên gửi vào nhóm đó chỉ đi tới EduFlow: không được lưu vào lịch sử cục bộ của sidecar, không chuyển cho Hermes (kể cả khi tag bot), và bot không gửi lời chào thành viên mới ở nhóm đó. Nhóm chưa liên kết vẫn xử lý như trước.
+
+Giới hạn của cam kết trên: nó chỉ bao tin **đến** từ nhóm lớp sau khi liên kết. Lịch sử của nhóm đã lưu từ trước khi liên kết vẫn nằm trong kho cục bộ (Hermes đọc được) cho tới khi bị xoá theo hạn lưu, và tin mà chính Hermes chủ động gửi vào nhóm (nếu chủ bot ra lệnh) không thuộc phạm vi chặn này.
 
 ## Rủi ro cần biết trước khi dùng
 

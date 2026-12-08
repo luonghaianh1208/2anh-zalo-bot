@@ -180,6 +180,8 @@ function buildEduflow() {
     api,
     selfUid: uid,
     acquire: acquireSendQuota,
+    // Bot vừa vào nhóm mới: bỏ đệm 10 phút để dashboard và lần đồng bộ sau thấy nhóm này.
+    onBotJoined: () => groupDirectory.clear(),
     dataFile: join(__dirname, 'data', 'eduflow-groups.json'),
     sendText: ({ threadId, threadType, text, mentions }) => {
       if (!api) throw notReady();
@@ -213,7 +215,8 @@ function activateZaloRuntime() {
   const stopListener = setupBotListener(api, loginInfo, { health: runtimeHealth, eduflow });
   eduflow?.start({
     // Danh sách của groupDirectory dùng `members` (số); EduFlow cần `memberCount`.
-    listGroups: async () => (await groupDirectory.list()).map((g) => ({
+    // Luôn tải mới (fresh): danh sách cũ trong đệm thiếu nhóm vừa thêm bot sẽ làm EduFlow gỡ nhầm liên kết.
+    listGroups: async () => (await groupDirectory.list({ fresh: true })).map((g) => ({
       id: g.id, name: g.name, memberCount: Number(g.members) || 0,
     })),
   });

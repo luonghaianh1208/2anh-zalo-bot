@@ -4,11 +4,12 @@ export function createGroupDirectory({ getApi, now = Date.now, ttlMs = 10 * 60_0
   let inflight = null;
   return {
     clear() { cache = null; inflight = null; },
-    async list() {
+    /** fresh: bỏ qua đệm và lần tải đang chạy (EduFlow cần danh sách mới để không gỡ nhầm nhóm vừa thêm). */
+    async list({ fresh = false } = {}) {
       const api = getApi();
       if (!api) throw new Error('Zalo chưa đăng nhập');
-      if (cache && cache.api === api && now() - cache.at < ttlMs) return cache.groups;
-      if (inflight && inflight.api === api) return inflight.promise;
+      if (!fresh && cache && cache.api === api && now() - cache.at < ttlMs) return cache.groups;
+      if (!fresh && inflight && inflight.api === api) return inflight.promise;
       const mine = { api, promise: fetchAll(api).then((groups) => {
         if (inflight === mine) { cache = { at: now(), groups, api }; inflight = null; }
         return groups;
