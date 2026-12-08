@@ -259,9 +259,16 @@ export function rememberZaloMessage(msg) {
   return true;
 }
 
+// Nhóm lớp đã liên kết EduFlow không được vào lịch sử cục bộ, kể cả khi backfill.
+let linkedGroupFilter = () => false;
+export function setLinkedGroupFilter(fn) {
+  linkedGroupFilter = typeof fn === 'function' ? fn : () => false;
+}
+
 function onOldMessages(messages, threadType) {
   const normalized = (Array.isArray(messages) ? messages : [])
-    .map(normalizeHistoryMessage).filter(Boolean);
+    .map(normalizeHistoryMessage).filter(Boolean)
+    .filter((item) => !(item.threadType === 1 && linkedGroupFilter(item.threadId)));
   const inserted = activeStore ? activeStore.insertMessages(activeAccountId, normalized, 'backfill') : 0;
   const waiter = oldMessageWaiters.get(threadType);
   if (!waiter) return;

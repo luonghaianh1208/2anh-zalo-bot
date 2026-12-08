@@ -85,12 +85,13 @@ export function buildWelcomeMessage(members, message) {
  * @param {{
  *   send: (groupId: string, text: string, mentions: object[]) => Promise<unknown>,
  *   selfUid?: string,
+ *   isLinked?: (groupId: string) => boolean,  // nhóm lớp đã liên kết EduFlow: không chào
  *   loadConfig?: () => {groups: object},
  *   setTimer?: typeof setTimeout, clearTimer?: typeof clearTimeout,
  * }} options
  */
 export function createWelcomer({
-  send, selfUid = '', loadConfig = () => readWelcomeConfig(),
+  send, selfUid = '', isLinked = () => false, loadConfig = () => readWelcomeConfig(),
   setTimer = setTimeout, clearTimer = clearTimeout,
 } = {}) {
   const pending = new Map(); // groupId → { members: Map<uid, name>, timer }
@@ -115,6 +116,7 @@ export function createWelcomer({
   function onGroupEvent(event) {
     if (event?.type !== 'join') return;
     const groupId = String(event.threadId || event.data?.groupId || '');
+    if (isLinked(groupId)) return;
     const cfg = loadConfig().groups?.[groupId];
     if (!cfg?.enabled || !cfg.message) return;
     const joined = (event.data?.updateMembers || [])

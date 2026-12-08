@@ -101,3 +101,17 @@ test('lưu cấu hình: chỉ đổi trường được gửi, chặn số vô l
   assert.equal(updateWelcomeGroup(GROUP, { enabled: false }, path).enabled, false);
   assert.deepEqual(readWelcomeConfig(join(path, '..', 'missing.json')), { groups: {} });
 });
+
+test('nhóm đã liên kết EduFlow: không chào dù đã bật lời chào', async () => {
+  const sent = [];
+  const welcomer = createWelcomer({
+    selfUid: 'bot',
+    loadConfig: () => ({ groups: { [GROUP]: ON } }),
+    isLinked: (id) => id === GROUP,
+    send: async (groupId, text) => { sent.push({ groupId, text }); },
+    setTimer: () => ({}), clearTimer: () => {},
+  });
+  welcomer.onGroupEvent(joinEvent([['1', 'An'], ['2', 'B'], ['3', 'C']]));
+  assert.equal(welcomer.pendingCount(GROUP), 0);
+  assert.equal(sent.length, 0);
+});

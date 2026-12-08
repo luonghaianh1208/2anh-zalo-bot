@@ -1,6 +1,6 @@
 import {
   isHermesAttached, forwardToHermes, extractMediaUrls, extractText, rememberZaloMessage,
-  sendSystemNotice, acquireSendQuota,
+  sendSystemNotice, acquireSendQuota, setLinkedGroupFilter,
 } from './hermes-bridge.js';
 import { ThreadType } from 'zca-js';
 import { createStickerDirectory, enrichSticker } from './zalo-stickers.js';
@@ -31,6 +31,7 @@ import { join } from 'node:path';
 
 let selfUid = '';
 let mentionNotifier = null;
+let activeEduflow = null;
 
 /** Ai được nghe câu báo lỗi khi Hermes chưa sẵn sàng (UID Zalo, phân tách bởi dấu phẩy). */
 function ownerUids() {
@@ -59,13 +60,15 @@ const KICK_CODES = new Set([3000, 3003]); // 3000: phiên khác mở; 3003: bị
 export function setupBotListener(api, profile = null, {
   health = null, restartDelaysMs = RESTART_DELAYS_MS,
   stableAfterMs = 120_000, flapWindowMs = 10_000, now = Date.now,
-  onScheduleRestart = null,
+  onScheduleRestart = null, eduflow = null,
 } = {}) {
   if (!api?.listener) {
     console.warn('[bot] ❌ api.listener không tồn tại — bot sẽ không nhận được tin nhắn');
     return () => {};
   }
   selfUid = String(profile?.user_id ?? profile?.userId ?? '');
+  activeEduflow = eduflow?.enabled ? eduflow : null;
+  setLinkedGroupFilter(activeEduflow ? (id) => activeEduflow?.isLinked(id) : null);
 
   let stopped = false;
   let restartTimer = null;
@@ -88,6 +91,7 @@ export function setupBotListener(api, profile = null, {
   // Chào thành viên mới ở các nhóm chủ bot đã bật (data/welcome.json).
   const welcomer = createWelcomer({
     selfUid,
+    isLinked: (groupId) => Boolean(eduflow?.isLinked(groupId)),
     send: (groupId, text, mentions) => sendSystemNotice({
       api, threadId: groupId, threadType: ThreadType.Group, text, mentions,
     }),
@@ -95,6 +99,12 @@ export function setupBotListener(api, profile = null, {
   const onGroupEvent = (event) => {
     try { welcomer.onGroupEvent(event); } catch (err) {
       console.error('[bot] lỗi khi xử lý sự kiện nhóm:', err?.message || err);
+    }
+    // EduFlow tự nuốt lỗi mạng; .catch này chỉ để lỗi lạ không thành unhandled rejection.
+    if (eduflow?.enabled) {
+      Promise.resolve().then(() => eduflow.onGroupEvent(event)).catch((err) => {
+        console.error('[bot] lỗi eduflow khi xử lý sự kiện nhóm:', err?.message || err);
+      });
     }
   };
 
@@ -225,6 +235,7 @@ export function setupBotListener(api, profile = null, {
     welcomer.stop();
     friends?.stop();
     mentionNotifier = null;
+    if (activeEduflow === eduflow) { activeEduflow = null; setLinkedGroupFilter(null); }
     setActiveFriendManager(null);
     for (const [event, handler] of handlers) api.listener.off?.(event, handler);
     health?.setListenerState(null);
@@ -241,10 +252,46 @@ function isAddressedToBot(msg, isGroup, senderUid) {
   return selfUid ? mentions.some((m) => String(m?.uid ?? '') === selfUid) : false;
 }
 
+async function forwardToEduflow(api, msg, groupId, content) {
+  const eduflow = activeEduflow;
+  try {
+    let groupName = '';
+    if (!eduflow.isLinked(groupId)) {
+      try { groupName = (await api.getGroupInfo?.(groupId))?.gridInfoMap?.[groupId]?.name || ''; } catch { /* dùng ID thay tên */ }
+    }
+    await eduflow.handleGroupMessage({
+      threadId: groupId,
+      senderUid: String(msg.data?.uidFrom ?? ''),
+      senderName: msg.data?.dName || '',
+      content,
+      groupName,
+    });
+  } catch (err) {
+    console.error('[bot] lỗi eduflow khi xử lý tin nhóm:', err?.message || err);
+  }
+}
+
 async function handleIncomingMessage(api, msg, stickers = null) {
   // Tra nhãn dán trước khi lưu: lịch sử ghi "[Nhãn dán: cười]" thay vì một
   // dòng trống, và các tầng sau không phải biết gì thêm.
   await enrichSticker(msg, stickers);
+
+  // Nhóm lớp đã liên kết EduFlow (hoặc tin chứa mã liên kết): chỉ đi EduFlow —
+  // không vào lịch sử cục bộ, không tới Hermes. Tin của chính bot ở nhóm đó
+  // cũng không được lưu.
+  const efGroup = msg.type === ThreadType.Group && msg.threadId ? String(msg.threadId) : '';
+  if (efGroup && activeEduflow) {
+    const efContent = extractText(msg).trim();
+    if (activeEduflow.isLinked(efGroup)) {
+      if (!msg.isSelf) await forwardToEduflow(api, msg, efGroup, efContent);
+      return;
+    }
+    if (!msg.isSelf && efContent && activeEduflow.isLinkCode(efContent)) {
+      await forwardToEduflow(api, msg, efGroup, efContent);
+      return;
+    }
+  }
+
   rememberZaloMessage(msg);
   if (msg.isSelf) return;
 

@@ -785,6 +785,17 @@ Cổng WebSocket `3873` là giao thức riêng giữa sidecar và Hermes: `hello
 
 ---
 
+## Kết nối EduFlow
+
+Tuỳ chọn, dành cho trung tâm dùng EduFlow để quản lý lớp dạy thêm. Thêm hai biến vào `.env` của sidecar (xem `.env.example`); thiếu một trong hai thì tính năng tắt và bot chạy như cũ:
+
+- `EDUFLOW_API_URL`: địa chỉ EduFlow, không có dấu `/` ở cuối.
+- `EDUFLOW_API_KEY`: khoá bot dạng `efb_...`.
+
+Tạo khoá ở trang `/admin/bot` trên EduFlow; khoá chỉ hiện một lần nên hãy chép lại ngay và không chia sẻ. Khởi động lại sidecar sau khi đặt biến.
+
+Hành vi với nhóm lớp: thầy/cô gửi mã liên kết (dạng `LK` + 6 ký tự, lấy ở trang lớp) vào nhóm để liên kết nhóm với lớp. Từ lúc liên kết, mọi tin của nhóm đó chỉ đi tới EduFlow: không được lưu vào lịch sử cục bộ của sidecar, không chuyển cho Hermes (kể cả khi tag bot), và bot không gửi lời chào thành viên mới ở nhóm đó. Nhóm chưa liên kết vẫn xử lý như trước.
+
 ## Rủi ro cần biết trước khi dùng
 
 **`zca-js` là thư viện không chính thức**, dựng lại từ Zalo Web. Dùng nó **vi phạm điều khoản dịch vụ của Zalo** và tài khoản có thể bị khoá.

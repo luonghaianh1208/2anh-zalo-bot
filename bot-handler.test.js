@@ -9,6 +9,7 @@ import { ThreadType } from 'zca-js';
 import { setupBotListener } from './bot-handler.js';
 import { startHermesBridge, stopHermesBridge } from './hermes-bridge.js';
 import { openZaloStore } from './zalo-store.js';
+import { createEduflow } from './eduflow.js';
 
 process.env.ZALO_BRIDGE_TOKEN ||= 'test-bridge-token';
 
@@ -136,7 +137,7 @@ function onceMessage(ws, predicate = () => true) {
   });
 }
 
-async function harness(t) {
+async function harness(t, { eduflow = null } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'bot-handler-'));
   const store = openZaloStore({ path: join(dir, 'history.sqlite') });
   const listener = new EventEmitter();
@@ -151,14 +152,14 @@ async function harness(t) {
   };
   const server = startHermesBridge({ api, profile: { user_id: 'bot-uid' }, port: 0, store });
   await new Promise((resolve) => server.once('listening', resolve));
-  const cleanup = setupBotListener(api, { user_id: 'bot-uid' });
+  const cleanup = setupBotListener(api, { user_id: 'bot-uid' }, { eduflow });
   t.after(() => {
     cleanup();
     stopHermesBridge();
     store.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  return { api, listener, sent, server };
+  return { api, listener, sent, server, store };
 }
 
 function incoming({ text = '/sethome', senderUid = 'owner-123', threadId = 'dm-1', type = ThreadType.User } = {}) {
@@ -390,4 +391,149 @@ test('kết nối ổn định sau khi bị đá thì xoá needsRelogin', async 
   listener.emit('connected');
   await waitFor(() => health.needs === false);
   stop();
+});
+
+// --- EduFlow: tin nhóm lớp không tới Hermes, không vào lịch sử ---
+
+const CLASS_GROUP = '7234567890123456789';
+
+function fakeEduflow({ linked = [CLASS_GROUP], enabled = true, throws = false } = {}) {
+  const calls = { messages: [], events: [] };
+  return {
+    calls,
+    enabled,
+    isLinked: (id) => linked.includes(String(id)),
+    isLinkCode: (text) => /LK[\s._-]{0,3}[A-Z0-9]{6}/i.test(String(text)),
+    handleGroupMessage: async (m) => { calls.messages.push(m); if (throws) throw new Error('boom'); },
+    onGroupEvent: async (e) => { calls.events.push(e); },
+  };
+}
+
+async function attachHermes(t, server) {
+  const ws = new WebSocket(`ws://127.0.0.1:${server.address().port}`);
+  t.after(() => ws.close());
+  const hello = onceMessage(ws, (message) => message.type === 'hello');
+  await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+  await hello;
+  const forwarded = [];
+  ws.on('message', (raw) => {
+    const m = JSON.parse(raw.toString());
+    if (m.type === 'message') forwarded.push(m);
+  });
+  return forwarded;
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+
+test('tin nhóm đã liên kết: chỉ tới eduflow, không tới Hermes, không vào lịch sử, kể cả khi tag bot', async (t) => {
+  const eduflow = fakeEduflow();
+  const { listener, server, store } = await harness(t, { eduflow });
+  const forwarded = await attachHermes(t, server);
+  const msg = incoming({ text: 'chào cả lớp @bot', senderUid: 'u-1', threadId: CLASS_GROUP, type: ThreadType.Group });
+  msg.data.mentions = [{ uid: 'bot-uid', pos: 0, len: 4 }];
+  listener.emit('message', msg);
+  await waitFor(() => eduflow.calls.messages.length === 1, 'eduflow nhận tin');
+  await settle();
+  assert.equal(eduflow.calls.messages[0].threadId, CLASS_GROUP);
+  assert.equal(eduflow.calls.messages[0].senderUid, 'u-1');
+  assert.equal(eduflow.calls.messages[0].content, 'chào cả lớp @bot');
+  assert.equal(forwarded.length, 0);
+  assert.equal(store.getHistory('bot-uid', CLASS_GROUP, 1, 10).length, 0);
+});
+
+test('tin chứa mã liên kết ở nhóm chưa liên kết: đi eduflow, không tới Hermes, không vào lịch sử', async (t) => {
+  const eduflow = fakeEduflow({ linked: [] });
+  const { listener, server, store } = await harness(t, { eduflow });
+  const forwarded = await attachHermes(t, server);
+  listener.emit('message', incoming({ text: 'LK ABC234', senderUid: 'u-2', threadId: 'group-new', type: ThreadType.Group }));
+  await waitFor(() => eduflow.calls.messages.length === 1, 'eduflow nhận mã');
+  await settle();
+  assert.equal(forwarded.length, 0);
+  assert.equal(store.getHistory('bot-uid', 'group-new', 1, 10).length, 0);
+});
+
+test('tin nhóm chưa liên kết, không có mã: lưu lịch sử và chuyển Hermes như cũ', async (t) => {
+  const eduflow = fakeEduflow({ linked: [] });
+  const { listener, server, store } = await harness(t, { eduflow });
+  const forwarded = await attachHermes(t, server);
+  listener.emit('message', incoming({ text: 'xin chào', senderUid: 'u-3', threadId: 'group-other', type: ThreadType.Group }));
+  await waitFor(() => forwarded.length === 1, 'Hermes nhận tin');
+  assert.equal(eduflow.calls.messages.length, 0);
+  assert.equal(store.getHistory('bot-uid', 'group-other', 1, 10).length, 1);
+});
+
+test('eduflow.enabled=false: tin nhóm đi như trước, kể cả khi trông như nhóm đã liên kết', async (t) => {
+  const eduflow = fakeEduflow({ enabled: false });
+  const { listener, server, store } = await harness(t, { eduflow });
+  const forwarded = await attachHermes(t, server);
+  listener.emit('message', incoming({ text: 'LK ABC234', senderUid: 'u-4', threadId: CLASS_GROUP, type: ThreadType.Group }));
+  await waitFor(() => forwarded.length === 1, 'Hermes nhận tin');
+  assert.equal(eduflow.calls.messages.length, 0);
+  assert.equal(store.getHistory('bot-uid', CLASS_GROUP, 1, 10).length, 1);
+});
+
+test('tin DM chứa mã liên kết vẫn đi Hermes như cũ', async (t) => {
+  const eduflow = fakeEduflow({ linked: [] });
+  const { listener, server } = await harness(t, { eduflow });
+  const forwarded = await attachHermes(t, server);
+  listener.emit('message', incoming({ text: 'LK ABC234', senderUid: 'u-5', threadId: 'u-5' }));
+  await waitFor(() => forwarded.length === 1, 'Hermes nhận DM');
+  assert.equal(eduflow.calls.messages.length, 0);
+});
+
+test('tin của chính bot trong nhóm đã liên kết không vào lịch sử', async (t) => {
+  const eduflow = fakeEduflow();
+  const { listener, store } = await harness(t, { eduflow });
+  const msg = incoming({ text: 'bot tự nói', senderUid: 'bot-uid', threadId: CLASS_GROUP, type: ThreadType.Group });
+  msg.isSelf = true;
+  listener.emit('message', msg);
+  await settle();
+  assert.equal(eduflow.calls.messages.length, 0);
+  assert.equal(store.getHistory('bot-uid', CLASS_GROUP, 1, 10).length, 0);
+});
+
+test('eduflow ném lỗi thì listener vẫn sống và tin sau vẫn được xử lý', async (t) => {
+  const eduflow = fakeEduflow({ throws: true });
+  const { listener } = await harness(t, { eduflow });
+  const errors = [];
+  const orig = console.error;
+  console.error = (...a) => errors.push(a.join(' '));
+  t.after(() => { console.error = orig; });
+  listener.emit('message', incoming({ text: 'a', senderUid: 'u-6', threadId: CLASS_GROUP, type: ThreadType.Group }));
+  listener.emit('message', incoming({ text: 'b', senderUid: 'u-6', threadId: CLASS_GROUP, type: ThreadType.Group }));
+  await waitFor(() => eduflow.calls.messages.length === 2, 'cả hai tin tới eduflow');
+  await settle();
+  assert.ok(errors.some((e) => e.includes('eduflow')));
+});
+
+test('group_event được chuyển cho eduflow; bot được thêm vào nhóm thì báo bot_joined', async () => {
+  const listener = new FakeListener();
+  const eduflow = fakeEduflow();
+  const cleanup = setupBotListener({ listener }, { user_id: 'bot-uid' }, { eduflow });
+  const event = { type: 'join', threadId: CLASS_GROUP, data: { groupId: CLASS_GROUP, updateMembers: [{ id: 'bot-uid', dName: 'Bot' }] } };
+  listener.emit('group_event', event);
+  await settle();
+  assert.deepEqual(eduflow.calls.events, [event]);
+  cleanup();
+});
+
+test('createEduflow thật: join có selfUid → POST /groups/event type bot_joined', async () => {
+  const listener = new FakeListener();
+  const posts = [];
+  const eduflow = createEduflow({
+    env: { EDUFLOW_API_URL: 'https://eduflow.test', EDUFLOW_API_KEY: 'efb_' + 'x'.repeat(40) },
+    fetchImpl: async (url, init) => {
+      posts.push({ path: url.replace('https://eduflow.test/api/bot/v1', ''), body: JSON.parse(init.body) });
+      return { status: 200, ok: true, json: async () => ({}) };
+    },
+    selfUid: '991122',
+    sendText: async () => {},
+    dataFile: join(mkdtempSync(join(tmpdir(), 'bh-ef-')), 'g.json'),
+    log: { warn() {}, error() {}, log() {} },
+  });
+  const cleanup = setupBotListener({ listener }, { user_id: '991122' }, { eduflow });
+  listener.emit('group_event', { type: 'join', threadId: CLASS_GROUP, data: { groupId: CLASS_GROUP, updateMembers: [{ id: '991122', dName: 'Bot' }] } });
+  await waitFor(() => posts.some((p) => p.path === '/groups/event'), 'bot_joined gửi đi');
+  assert.equal(posts.find((p) => p.path === '/groups/event').body.type, 'bot_joined');
+  cleanup();
 });

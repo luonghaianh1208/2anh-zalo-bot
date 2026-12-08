@@ -3,7 +3,7 @@ import { WebSocketServer } from 'ws';
 import { createServer } from 'http';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { mkdirSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, unlinkSync, existsSync, readFileSync } from 'node:fs';
 import { loadEnvFile } from 'node:process';
 import { loadRepoEnv, loadHermesEnv } from './scripts/setup-env.js';
 import { Zalo } from 'zca-js';
@@ -20,6 +20,7 @@ import { createZaloDirectory } from './zalo-directory.js';
 import { dashboardLoginUrl } from './dashboard-link.js';
 import { createGroupDirectory } from './group-directory.js';
 import { createDmRules, permissionsFileFromEnv } from './dm-rules.js';
+import { createEduflow } from './eduflow.js';
 import { createBroadcastManager, readBroadcasts, writeBroadcasts } from './zalo-broadcast.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -164,6 +165,31 @@ let status = 'idle'; // 'idle' | 'qr-pending' | 'scanned' | 'logged-in'
 let sessionFromDisk = false;
 let stopBotListener = () => {};
 
+/** Dựng client EduFlow cho phiên đăng nhập hiện tại; null nếu tắt hoặc chưa biết UID của bot. */
+function buildEduflow() {
+  if (!process.env.EDUFLOW_API_URL || !process.env.EDUFLOW_API_KEY) return null;
+  const uid = String(loginInfo?.user_id ?? loginInfo?.userId ?? '');
+  if (!/^\d{1,40}$/.test(uid)) {
+    console.warn('[eduflow] chưa biết UID Zalo của bot — không bật kết nối EduFlow cho phiên này');
+    return null;
+  }
+  let version = 'unknown';
+  try { version = JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version || version; } catch { /* giữ unknown */ }
+  return createEduflow({
+    env: { ...process.env, npm_package_version: version },
+    api,
+    selfUid: uid,
+    acquire: acquireSendQuota,
+    dataFile: join(__dirname, 'data', 'eduflow-groups.json'),
+    sendText: ({ threadId, threadType, text, mentions }) => {
+      if (!api) throw notReady();
+      return sendSystemNotice({
+        api, threadId, threadType, text, mentions, actorUid: 'eduflow', actorRole: 'system', action: 'eduflow_send', remember: false,
+      });
+    },
+  });
+}
+
 function activateZaloRuntime() {
   const legacyStatePath = process.env.HERMES_LEGACY_STATE_DB
     || (process.env.HERMES_HOME ? join(process.env.HERMES_HOME, 'state.db') : null);
@@ -183,7 +209,16 @@ function activateZaloRuntime() {
   }
   startHermesBridge({ api, profile: loginInfo, store: zaloStore, health: runtimeHealth, dmRules });
   stopBotListener();
-  stopBotListener = setupBotListener(api, loginInfo, { health: runtimeHealth });
+  const eduflow = buildEduflow();
+  const stopListener = setupBotListener(api, loginInfo, { health: runtimeHealth, eduflow });
+  eduflow?.start({
+    // Danh sách của groupDirectory dùng `members` (số); EduFlow cần `memberCount`.
+    listGroups: async () => (await groupDirectory.list()).map((g) => ({
+      id: g.id, name: g.name, memberCount: Number(g.members) || 0,
+    })),
+  });
+  // Mọi đường dỡ phiên đều gọi stopBotListener, nên hẹn giờ của EduFlow dừng cùng listener.
+  stopBotListener = () => { eduflow?.stop(); stopListener(); };
   startAutomaticBackfill().catch((error) => {
     runtimeHealth.recordError('automatic_backfill_failed', error?.message || error);
     console.error('[history] automatic backfill failed:', error?.message || error);

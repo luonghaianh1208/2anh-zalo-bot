@@ -552,6 +552,24 @@ test('history yêu cầu old_messages rồi nạp kết quả vào cache', async
   }
 });
 
+test('backfill bỏ tin của nhóm đã liên kết EduFlow, vẫn nạp nhóm khác', async (t) => {
+  const { setLinkedGroupFilter } = await import('./hermes-bridge.js');
+  const store = testStore(t);
+  const listener = new EventEmitter();
+  listener.requestOldMessages = (threadType) => {
+    queueMicrotask(() => listener.emit('old_messages', [
+      { threadId: 'class-g', type: 1, isSelf: false, data: { msgId: 'k1', cliMsgId: 'kc1', uidFrom: 'u1', content: 'tin lớp', ts: Date.now() - 5000 } },
+      { threadId: 'other-g', type: 1, isSelf: false, data: { msgId: 'o1', cliMsgId: 'oc1', uidFrom: 'u2', content: 'tin khác', ts: Date.now() - 4000 } },
+    ], threadType));
+  };
+  startHermesBridge({ api: { listener }, profile: { user_id: 'bot' }, port: 0, store });
+  setLinkedGroupFilter((id) => id === 'class-g');
+  t.after(() => { setLinkedGroupFilter(null); stopHermesBridge(); });
+  await startAutomaticBackfill().catch(() => {});
+  assert.equal(store.getHistory('bot', 'class-g', 1, 10).length, 0);
+  assert.equal(store.getHistory('bot', 'other-g', 1, 10).length, 1);
+});
+
 test('history survives bridge restart through SQLite', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'zalo-bridge-reopen-'));
   const path = join(dir, 'history.sqlite');
