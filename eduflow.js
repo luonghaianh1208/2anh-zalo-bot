@@ -186,7 +186,7 @@ export function createEduflow({
     const group = info?.gridInfoMap?.[groupId] || {};
     const ids = (group.memVerList || [])
       .map((e) => String(e).replace(/_\d+$/, ''))
-      .filter((id) => /^\d{1,40}$/.test(id))
+      .filter((id) => /^\d{1,40}$/.test(id) && id !== self) // bot không phải thành viên cần ghép phụ huynh
       .slice(0, MEMBERS_CAP);
     if (!ids.length) return [];
     const profiles = (await api.getGroupMembersInfo(ids))?.profiles || {};

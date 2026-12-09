@@ -102,6 +102,20 @@ test('handleGroupMessage có mã, ok → gửi câu thành công, cache và đ�
   assert.deepEqual(members.body, { groupId: GROUP, members: [{ uid: '111', name: 'An' }, { uid: '222', name: 'Bình' }] });
 });
 
+test('đồng bộ thành viên bỏ chính bot khỏi danh sách', async () => {
+  const api = {
+    getGroupInfo: async () => ({ gridInfoMap: { [GROUP]: { memVerList: ['111_0', '99_0'] } } }),
+    getGroupMembersInfo: async () => ({ profiles: { 111: { displayName: 'An' }, 99: { displayName: 'Uyển Nhi' } } }),
+  };
+  const { eduflow, calls } = setup({
+    routes: { '/groups/link': jsonRes({ ok: true, className: 'Hoá 12A' }) },
+    extra: { api },
+  });
+  await eduflow.handleGroupMessage(msg('lk 7k3q9a'));
+  const members = calls.find((c) => c.path === '/groups/members');
+  assert.deepEqual(members.body.members, [{ uid: '111', name: 'An' }]);
+});
+
 test('handleGroupMessage không có mã → không làm gì', async () => {
   const { eduflow, calls, sent } = setup();
   await eduflow.handleGroupMessage(msg('chào cả nhà'));
