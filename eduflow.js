@@ -29,7 +29,7 @@ const FAIL_REPLY_COOLDOWN_MS = 60_000;
 const MEMBERS_CAP = 200;
 const MAX_MENTIONS = 30;
 const HEARTBEAT_EVERY_MS = 60_000;
-const CLAIM_EVERY_MS = 30_000;
+const CLAIM_EVERY_MS = 5_000; // 12 lần/phút, dưới giới hạn 120 lần/phút của EduFlow
 const SYNC_EVERY_MS = 30 * 60_000;
 const THREAD_GROUP = 1;
 
