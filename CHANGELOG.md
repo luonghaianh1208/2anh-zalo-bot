@@ -2,6 +2,12 @@
 
 Theo chuẩn [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/).
 
+## [2.69.2] — 2026-12-09
+
+### Sửa — Ẩn các câu báo nén ngữ cảnh tiếng Anh của Hermes
+- Khi cuộc trò chuyện dài, Hermes gửi vào Zalo những tin như "⚠️ Context compression timed out after 300.0s…" hay "⚠️ Context is over the compression threshold…". Đây là việc nội bộ của bot, người trong nhóm không hiểu và không cần làm gì.
+- Plugin Zalo giờ bỏ các tin này (cùng chỗ đã lọc câu báo bận, báo đổi model dự phòng). Chỉ bỏ tin ngắn khớp đúng mẫu câu của Hermes, câu trả lời thật không bị ảnh hưởng.
+
 ## [2.69.1] — 2026-12-02
 
 ### Sửa — Bot không còn báo "Context compression deferred…" liên tục sau khi chuyển sang cổng 2Anh

@@ -1996,6 +1996,23 @@ class BusyStatusFilterTest(unittest.TestCase):
         self.assertTrue(zalo_adapter._is_busy_status(text))
         self.assertFalse(zalo_adapter._is_busy_status("⚠️ Model này trả lời chậm, anh chờ chút nhé."))
 
+    def test_compression_notices_are_hidden(self):
+        for text in ("⚠️ Context compression timed out after 300.0s with no output from the summary model. No messages "
+                     "were dropped — continuing without compression. Run /compress to retry, /new for a clean session, "
+                     "or check auxiliary.compression.",
+                     "⚠️ Context is over the compression threshold (~205,221 tokens >= 192,000) but compression is "
+                     "currently blocked (cooldown:298). The model may stop responding. Run /new to start a fresh "
+                     "session or /compress to retry immediately.",
+                     "Context compression deferred — summary still streaming",
+                     "🗜️ Compacting context — summarizing earlier conversation so I can continue...",
+                     "📦 Preflight compression: ~200,000 tokens >= 192,000 threshold. This may take a moment.",
+                     "⚠ Compression summary failed: timeout. Inserted a fallback context marker.",
+                     "🗜️ Compressed 120 → 30 messages, retrying..."):
+            self.assertTrue(zalo_adapter._is_busy_status(text), text)
+        for text in ("Nén ngữ cảnh là gì ạ?", "Compression trong hoá học là sự nén khí.", "x" * 900,
+                     "Context: bài này nói về phản ứng oxi hoá"):
+            self.assertFalse(zalo_adapter._is_busy_status(text), text)
+
     def test_session_lease_notices_are_hidden_or_said_in_vietnamese(self):
         # Hermes 0.22 (turn_facade_lease.py): khách nhắn dồn ảnh + PDF thì lượt sau chờ khoá phiên của lượt trước.
         for text in ("Stopped waiting for another Hermes process on this session. Your message was not processed.",

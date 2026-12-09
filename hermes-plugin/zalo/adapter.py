@@ -367,8 +367,25 @@ _LEASE_TIMEOUT_HEAD = "⏳ Another Hermes process kept this session busy too lon
 _LEASE_TIMEOUT_VI = "⏳ Em đang bận xử lý việc trước nên chưa làm được tin vừa rồi — gửi lại giúp em sau ít phút nhé."
 
 
+# Câu báo nén ngữ cảnh của Hermes (agent/conversation_compression.py, compression_facade.py, turn_overflow.py):
+# "⚠ Context compression timed out…", "⚠ Context is over the compression threshold…", "🗜️ Compacting context…",
+# "📦 Preflight compression…". Việc nội bộ của bot; vào Zalo chỉ là một tin tiếng Anh khó hiểu. Chỉ xét tin ngắn
+# để không nuốt câu trả lời thật.
+_COMPRESSION_NOTICE_RE = re.compile(
+    r"^[^\w]*(context compression|context is over the compression threshold|context too large|context reduced to"
+    r"|context length exceeded|compacting context|compression (summary|aborted|refused|model)|compressed ~?\d"
+    r"|preflight compression|pre-api compression"
+    r"|skipping concurrent compression|configured (auxiliary )?compression|no auxiliary llm provider"
+    r"|request payload too large|session hygiene compression)",
+    re.IGNORECASE,
+)
+
+
 def _is_busy_status(content: Optional[str]) -> bool:
-    return bool(content) and str(content).lstrip().startswith(_BUSY_STATUS_HEADS)
+    if not content:
+        return False
+    text = str(content).lstrip()
+    return text.startswith(_BUSY_STATUS_HEADS) or (len(text) <= 800 and bool(_COMPRESSION_NOTICE_RE.match(text)))
 
 
 _NEW_MESSAGE_RE = re.compile(r"[ \t]*[*_~]*\[\[\s*new[ _]message\s*\]\][*_~.:;!]*[ \t]*", re.IGNORECASE)
