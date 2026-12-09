@@ -259,7 +259,7 @@ async function forwardToEduflow(api, msg, groupId, content) {
     if (!eduflow.isLinked(groupId)) {
       try { groupName = (await api.getGroupInfo?.(groupId))?.gridInfoMap?.[groupId]?.name || ''; } catch { /* dùng ID thay tên */ }
     }
-    await eduflow.handleGroupMessage({
+    return await eduflow.handleGroupMessage({
       threadId: groupId,
       senderUid: String(msg.data?.uidFrom ?? ''),
       senderName: msg.data?.dName || '',
@@ -268,6 +268,7 @@ async function forwardToEduflow(api, msg, groupId, content) {
     });
   } catch (err) {
     console.error('[bot] lỗi eduflow khi xử lý tin nhóm:', err?.message || err);
+    return true;
   }
 }
 
@@ -286,9 +287,9 @@ async function handleIncomingMessage(api, msg, stickers = null) {
       if (!msg.isSelf) await forwardToEduflow(api, msg, efGroup, efContent);
       return;
     }
+    // Trùng định dạng mã nhưng EduFlow báo không phải mã (vd. "lk camera"): xử lý như tin thường.
     if (!msg.isSelf && efContent && activeEduflow.isLinkCode(efContent)) {
-      await forwardToEduflow(api, msg, efGroup, efContent);
-      return;
+      if (await forwardToEduflow(api, msg, efGroup, efContent) !== false) return;
     }
   }
 

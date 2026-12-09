@@ -206,12 +206,17 @@ export function createEduflow({
     }
   }
 
+  /**
+   * Trả `false` khi tin ở nhóm chưa liên kết hoá ra không phải mã thật (EduFlow báo mã sai hoặc không trả lời):
+   * bot im lặng và nơi gọi xử lý tin như tin thường, vì "lk camera" trùng định dạng mã. Còn lại trả `true`.
+   */
   async function handleGroupMessage({ threadId, senderUid, senderName, content, groupName } = {}) {
-    if (!enabled) return;
+    if (!enabled) return false;
     const groupId = String(threadId);
+    const wasLinked = linked.has(groupId);
     // Nhóm đã liên kết: tin nào cũng tới đây, giữ cách nhận mã cũ. Nhóm khác: chỉ khi cả tin là mã.
-    const code = linked.has(groupId) ? findLinkCode(content) : findExactLinkCode(content);
-    if (!code) return;
+    const code = wasLinked ? findLinkCode(content) : findExactLinkCode(content);
+    if (!code) return wasLinked;
     const data = await post('/groups/link', {
       groupId,
       groupName: String(groupName || groupId).slice(0, 200),
@@ -219,7 +224,8 @@ export function createEduflow({
       senderUid: String(senderUid),
       senderName: String(senderName || '').slice(0, 200),
     });
-    if (!data) return;
+    if (!data) return wasLinked;
+    if (!wasLinked && !data.ok && data.reason === 'invalid_code') return false;
     let reply;
     if (data.ok) {
       reply = `✅ Đã liên kết nhóm với lớp ${data.className} trên EduFlow.`;
@@ -246,6 +252,7 @@ export function createEduflow({
       }
     }
     if (data.ok) await syncMembers(groupId);
+    return true;
   }
 
   async function onGroupEvent(event) {

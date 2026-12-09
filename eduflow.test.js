@@ -123,15 +123,21 @@ test('handleGroupMessage không có mã → không làm gì', async () => {
   assert.equal(sent.length, 0);
 });
 
-test('reason invalid_code / group_taken / center_inactive → đúng câu', async () => {
+test('nhóm chưa liên kết, invalid_code → im lặng, trả false để xử lý như tin thường', async () => {
+  const { eduflow, sent } = setup({ routes: { '/groups/link': jsonRes({ ok: false, reason: 'invalid_code' }) } });
+  assert.equal(await eduflow.handleGroupMessage(msg('LK CAMERA')), false);
+  assert.equal(sent.length, 0);
+  assert.equal(eduflow.isLinked(GROUP), false);
+});
+
+test('reason group_taken / center_inactive → đúng câu, trả true', async () => {
   const expected = {
-    invalid_code: 'Mã không đúng hoặc đã hết hạn. Thầy/cô lấy mã mới trên trang lớp nhé.',
     group_taken: 'Nhóm này đang liên kết với một lớp khác. Thầy/cô gỡ liên kết cũ trên EduFlow trước nhé.',
     center_inactive: 'Trung tâm đang tạm khoá trên EduFlow nên chưa liên kết được.',
   };
   for (const [reason, text] of Object.entries(expected)) {
     const { eduflow, sent } = setup({ routes: { '/groups/link': jsonRes({ ok: false, reason }) } });
-    await eduflow.handleGroupMessage(msg('LK7K3Q9A'));
+    assert.equal(await eduflow.handleGroupMessage(msg('LK7K3Q9A')), true);
     assert.equal(sent[0].text, text);
     assert.equal(eduflow.isLinked(GROUP), false);
   }
@@ -322,7 +328,7 @@ test('nhóm đã liên kết: mã nằm trong câu vẫn được gửi /groups/
 test('phản hồi liên kết: acquire() được gọi trước khi gửi', async () => {
   const order = [];
   const { eduflow } = setup({
-    routes: { '/groups/link': jsonRes({ ok: false, reason: 'invalid_code' }) },
+    routes: { '/groups/link': jsonRes({ ok: false, reason: 'group_taken' }) },
     extra: {
       acquire: async () => { order.push('acquire'); },
       sendText: async () => { order.push('send'); },
@@ -333,7 +339,7 @@ test('phản hồi liên kết: acquire() được gọi trước khi gửi', as
 });
 
 test('hai mã sai trong 10 s cùng nhóm → chỉ một câu trả lời; sau 60 s trả lời lại', async () => {
-  const { eduflow, calls, sent, advance } = setup({ routes: { '/groups/link': jsonRes({ ok: false, reason: 'invalid_code' }) } });
+  const { eduflow, calls, sent, advance } = setup({ routes: { '/groups/link': jsonRes({ ok: false, reason: 'group_taken' }) } });
   await eduflow.handleGroupMessage(msg('LK7K3Q9A'));
   advance(10_000);
   await eduflow.handleGroupMessage(msg('LK7K3Q9B'));
@@ -347,7 +353,7 @@ test('hai mã sai trong 10 s cùng nhóm → chỉ một câu trả lời; sau 6
 test('hạn chế câu trả lời lỗi tính riêng từng nhóm; câu thành công không bị chặn', async () => {
   let ok = false;
   const { eduflow, sent } = setup({
-    routes: { '/groups/link': () => jsonRes(ok ? { ok: true, className: 'Hoá 12A' } : { ok: false, reason: 'invalid_code' }) },
+    routes: { '/groups/link': () => jsonRes(ok ? { ok: true, className: 'Hoá 12A' } : { ok: false, reason: 'group_taken' }) },
   });
   await eduflow.handleGroupMessage(msg('LK7K3Q9A'));
   await eduflow.handleGroupMessage({ ...msg('LK7K3Q9A'), threadId: '888' });
