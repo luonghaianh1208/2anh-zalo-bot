@@ -324,11 +324,11 @@ async function handleIncomingMessage(api, msg, stickers = null) {
     const efContent = extractText(msg).trim();
     if (activeEduflow.isLinked(efGroup)) {
       if (!msg.isSelf) {
-        // Lệnh điểm danh/BTVN, ảnh bill và đường nhận mã liên kết của 4A là ba nhánh độc lập:
-        // một tin ảnh có chú thích vẫn phải được đọc bill.
+        // Ảnh (kể cả có chú thích) chỉ đi nhánh bill; chữ thuần mới đi nhánh lệnh. Nhờ vậy một tin
+        // không bao giờ sinh hai câu trả lời (lệnh + bill).
         await forwardToEduflow(api, msg, efGroup, efContent);
-        if (efContent) await forwardCommandToEduflow(msg, efGroup, efContent);
         if (extractMediaUrls(msg).length) await forwardImageToEduflow(msg, efGroup);
+        else if (efContent) await forwardCommandToEduflow(msg, efGroup, efContent);
       }
       return;
     }

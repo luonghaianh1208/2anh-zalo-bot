@@ -470,6 +470,18 @@ test('tin nhóm đã liên kết: lệnh chữ và ảnh bill đi tiếp tới E
   assert.equal(store.getHistory('bot-uid', CLASS_GROUP, 1, 10).length, 0);
 });
 
+test('tin nhóm đã liên kết: ảnh có chú thích giống lệnh chỉ đi nhánh bill, không đi nhánh lệnh', async (t) => {
+  const eduflow = fakeEduflow();
+  const { listener } = await harness(t, { eduflow });
+  const photo = incoming({ text: 'vắng Minh', senderUid: 'u-1', threadId: CLASS_GROUP, type: ThreadType.Group });
+  photo.data.msgType = 'chat.photo';
+  photo.data.content = { href: 'https://tt-files-w11.zdn.vn/gr/jpg/abc/2.jpg', title: 'vắng Minh' };
+  listener.emit('message', photo);
+  await waitFor(() => eduflow.calls.images.length === 1, 'eduflow nhận ảnh');
+  await settle();
+  assert.equal(eduflow.calls.commands.length, 0);
+});
+
 test('tin nhóm chưa liên kết: không gọi nhánh lệnh chữ hay ảnh bill', async (t) => {
   const eduflow = fakeEduflow({ linked: [] });
   const { listener } = await harness(t, { eduflow });
