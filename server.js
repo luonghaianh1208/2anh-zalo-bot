@@ -183,10 +183,13 @@ function buildEduflow() {
     // Bot vừa vào nhóm mới: bỏ đệm 10 phút để dashboard và lần đồng bộ sau thấy nhóm này.
     onBotJoined: () => groupDirectory.clear(),
     dataFile: join(__dirname, 'data', 'eduflow-groups.json'),
-    sendText: ({ threadId, threadType, text, mentions }) => {
+    sendText: ({ threadId, threadType, text, mentions, attachmentPath }) => {
       if (!api) throw notReady();
       return sendSystemNotice({
-        api, threadId, threadType, text, mentions, actorUid: 'eduflow', actorRole: 'system', action: 'eduflow_send', remember: false,
+        api, threadId, threadType, text, mentions,
+        // Tin học phí có ảnh QR: sidecar tải về tệp tạm rồi truyền đường dẫn vào đây.
+        attachments: attachmentPath ? [attachmentPath] : null,
+        actorUid: 'eduflow', actorRole: 'system', action: 'eduflow_send', remember: false,
       });
     },
   });

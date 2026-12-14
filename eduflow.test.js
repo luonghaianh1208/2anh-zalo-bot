@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, existsSync } from 'fs';
+import { mkdtempSync, readFileSync, existsSync, readdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { createEduflow } from './eduflow.js';
+import { createEduflow, looksLikeCommand, stripDiacritics } from './eduflow.js';
 
 const GROUP = '7234567890123456789';
 const ENV = { EDUFLOW_API_URL: 'https://eduflow.test', EDUFLOW_API_KEY: 'efb_' + 'x'.repeat(40) };
@@ -12,13 +12,19 @@ function jsonRes(body, status = 200) {
   return { status, ok: status >= 200 && status < 300, json: async () => body };
 }
 
-function setup({ routes = {}, env = ENV, dataFile, extra = {} } = {}) {
+function setup({ routes = {}, env = ENV, dataFile, extra = {}, imageFetch = null } = {}) {
   const calls = [];
   const sent = [];
   const sleeps = [];
   let t = 1_000_000;
   const fetchImpl = async (url, init) => {
-    const path = url.replace('https://eduflow.test/api/bot/v1', '');
+    const target = String(url);
+    // Ảnh trong tin gửi đi nằm ngoài host EduFlow: chuyển cho hook riêng nếu có.
+    if (!target.startsWith('https://eduflow.test/api/bot/v1')) {
+      if (imageFetch) return imageFetch(target, init);
+      throw new Error(`unexpected fetch ${target}`);
+    }
+    const path = target.replace('https://eduflow.test/api/bot/v1', '');
     const body = JSON.parse(init.body);
     calls.push({ path, body, headers: init.headers });
     const handler = routes[path];
@@ -390,3 +396,234 @@ test('bot được thêm vào nhóm → gọi onBotJoined để xoá đệm danh
   await eduflow.onGroupEvent({ type: 'join', threadId: GROUP, data: { updateMembers: [{ id: '5', dName: 'Lan' }] } });
   assert.deepEqual(joined, [GROUP]);
 });
+
+// ===========================================================================
+// Phần 4B: lệnh chữ, ảnh bill, gửi tin kèm ảnh.
+// ===========================================================================
+
+test('stripDiacritics / looksLikeCommand: lọc rẻ theo từ khoá, so không dấu', () => {
+  assert.equal(stripDiacritics('Vắng Minh'), 'vang minh');
+  assert.equal(looksLikeCommand('vắng Minh, Hùng có phép'), true);
+  assert.equal(looksLikeCommand('Vang minh kp'), true);
+  assert.equal(looksLikeCommand('nghỉ: Nguyễn Văn Minh'), true);
+  assert.equal(looksLikeCommand('Hùng, Minh chưa làm bài'), true);
+  assert.equal(looksLikeCommand('An làm thiếu'), true);
+  assert.equal(looksLikeCommand('đi đủ'), true);
+  // Chuyện phiếm, câu hỏi: không gọi API.
+  assert.equal(looksLikeCommand('chào cả nhà'), false);
+  assert.equal(looksLikeCommand('tối nay học bình thường nhé'), false);
+  assert.equal(looksLikeCommand('ai có lk camera không'), false);
+  assert.equal(looksLikeCommand(''), false);
+  // "du" phải là từ riêng, không khớp trong "dung" hay "học đủ bài".
+  assert.equal(looksLikeCommand('dung'), false);
+});
+
+test('heartbeat lưu staffUids của từng nhóm, đọc lại từ file ở instance mới', async () => {
+  const { eduflow, dir } = setup({
+    routes: {
+      '/heartbeat': jsonRes({
+        linkedGroupIds: [GROUP],
+        groups: [{ id: GROUP, staffUids: ['111', '222'] }],
+      }),
+    },
+  });
+  await eduflow.heartbeat();
+  assert.deepEqual(eduflow.state().staffUids(GROUP), ['111', '222']);
+  const file = join(dir, 'groups.json');
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  assert.deepEqual(saved.groups, [{ id: GROUP, staffUids: ['111', '222'] }]);
+  // Sidecar 4A chỉ đọc linkedGroupIds: khoá cũ vẫn còn nguyên.
+  assert.deepEqual(saved.linkedGroupIds, [GROUP]);
+  const again = setup({ dataFile: file }).eduflow;
+  assert.deepEqual(again.state().staffUids(GROUP), ['111', '222']);
+});
+
+test('heartbeat không có `groups` (server 4A) → không có staff, không lỗi', async () => {
+  const { eduflow } = setup({ routes: { '/heartbeat': jsonRes({ linkedGroupIds: [GROUP] }) } });
+  await eduflow.heartbeat();
+  assert.deepEqual(eduflow.state().staffUids(GROUP), []);
+});
+
+/** Nhóm đã liên kết, người gửi 111 là giáo viên. */
+async function linkedWithStaff(routes = {}, extra = {}) {
+  const ctx = setup({
+    routes: {
+      '/heartbeat': jsonRes({ linkedGroupIds: [GROUP], groups: [{ id: GROUP, staffUids: ['111'] }] }),
+      ...routes,
+    },
+    extra,
+  });
+  await ctx.eduflow.heartbeat();
+  ctx.calls.length = 0;
+  return ctx;
+}
+
+test('lệnh chữ: staff + từ khoá → gọi /commands/text và gửi câu trả lời', async () => {
+  const { eduflow, calls, sent } = await linkedWithStaff({
+    '/commands/text': jsonRes({ handled: true, reply: '✅ Hoá 12A 15/12: vắng Minh (không phép). Đi học 26/28.' }),
+  });
+  assert.equal(await eduflow.handleStaffCommand({
+    threadId: GROUP, senderUid: '111', senderName: 'Cô Lan', text: 'vắng Minh',
+  }), true);
+  const call = calls.find((c) => c.path === '/commands/text');
+  assert.deepEqual(call.body, {
+    groupId: GROUP, senderUid: '111', senderName: 'Cô Lan', text: 'vắng Minh',
+  });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /^✅ Hoá 12A/);
+  assert.equal(sent[0].threadId, GROUP);
+});
+
+test('lệnh chữ: không phải staff → KHÔNG gọi API, không trả lời', async () => {
+  const { eduflow, calls, sent } = await linkedWithStaff();
+  assert.equal(await eduflow.handleStaffCommand({
+    threadId: GROUP, senderUid: '777', senderName: 'Phụ huynh', text: 'vắng Minh',
+  }), false);
+  assert.equal(calls.length, 0);
+  assert.equal(sent.length, 0);
+});
+
+test('lệnh chữ: staff nhưng câu không có từ khoá → không gọi API', async () => {
+  const { eduflow, calls } = await linkedWithStaff();
+  await eduflow.handleStaffCommand({
+    threadId: GROUP, senderUid: '111', senderName: 'Cô Lan', text: 'chào cả nhà, tối nay học nhé',
+  });
+  assert.equal(calls.length, 0);
+});
+
+test('lệnh chữ: nhóm chưa liên kết → không gọi API', async () => {
+  const { eduflow, calls } = setup();
+  await eduflow.handleStaffCommand({ threadId: GROUP, senderUid: '111', senderName: 'Cô', text: 'vắng Minh' });
+  assert.equal(calls.length, 0);
+});
+
+test('lệnh chữ: handled:false (tin không phải lệnh) → im lặng', async () => {
+  const { eduflow, sent } = await linkedWithStaff({ '/commands/text': jsonRes({ handled: false }) });
+  await eduflow.handleStaffCommand({ threadId: GROUP, senderUid: '111', senderName: 'Cô', text: 'vắng Minh' });
+  assert.equal(sent.length, 0);
+});
+
+test('ảnh bill: nhóm đã liên kết → gọi /bills với URL ảnh, gửi câu trả lời', async () => {
+  const { eduflow, calls, sent } = await linkedWithStaff({
+    '/bills': jsonRes({ handled: true, reply: '✅ Đã nhận 1.200.000đ cho phiếu HP7K3Q9A.' }),
+  });
+  const url = 'https://tt-files-w11.zdn.vn/gr/jpg/abc/1.jpg';
+  assert.equal(await eduflow.handleGroupImage({
+    threadId: GROUP, senderUid: '8001', senderName: 'Mẹ An', imageUrl: url,
+  }), true);
+  assert.deepEqual(calls.find((c) => c.path === '/bills').body, {
+    groupId: GROUP, senderUid: '8001', senderName: 'Mẹ An', imageUrl: url,
+  });
+  assert.equal(sent.length, 1);
+});
+
+test('ảnh bill: chặn tần suất — hai ảnh trong 10 s chỉ gọi một lần; sau 10 s gọi lại', async () => {
+  const { eduflow, calls, advance } = await linkedWithStaff({ '/bills': jsonRes({ handled: false }) });
+  const img = (u) => ({ threadId: GROUP, senderUid: '8001', senderName: 'Mẹ', imageUrl: u });
+  await eduflow.handleGroupImage(img('https://a.zdn.vn/1.jpg'));
+  advance(3_000);
+  await eduflow.handleGroupImage(img('https://a.zdn.vn/2.jpg'));
+  assert.equal(calls.filter((c) => c.path === '/bills').length, 1);
+  advance(10_000);
+  await eduflow.handleGroupImage(img('https://a.zdn.vn/3.jpg'));
+  assert.equal(calls.filter((c) => c.path === '/bills').length, 2);
+});
+
+test('ảnh bill: tần suất tính riêng từng người gửi; nhóm chưa liên kết không gọi', async () => {
+  const { eduflow, calls } = await linkedWithStaff({ '/bills': jsonRes({ handled: false }) });
+  await eduflow.handleGroupImage({ threadId: GROUP, senderUid: '8001', senderName: 'A', imageUrl: 'https://a.zdn.vn/1.jpg' });
+  await eduflow.handleGroupImage({ threadId: GROUP, senderUid: '8002', senderName: 'B', imageUrl: 'https://a.zdn.vn/2.jpg' });
+  assert.equal(calls.filter((c) => c.path === '/bills').length, 2);
+
+  const plain = setup();
+  await plain.eduflow.handleGroupImage({ threadId: GROUP, senderUid: '8001', senderName: 'A', imageUrl: 'https://a.zdn.vn/1.jpg' });
+  assert.equal(plain.calls.length, 0);
+});
+
+test('ảnh bill: URL không phải http(s) thì bỏ', async () => {
+  const { eduflow, calls } = await linkedWithStaff({ '/bills': jsonRes({ handled: false }) });
+  await eduflow.handleGroupImage({ threadId: GROUP, senderUid: '8001', senderName: 'A', imageUrl: 'file:///etc/passwd' });
+  assert.equal(calls.length, 0);
+});
+
+test('outbox có ảnh: tải về, gửi kèm attachmentPath, xoá tệp tạm', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'eduflow-img-'));
+  const seen = [];
+  const route = () => jsonRes({ messages: [{
+    id: MSG_ID(0), threadId: GROUP, threadType: 1, text: '💳 Học phí', mentions: [],
+    imageUrl: 'https://img.vietqr.io/image/970436-123-compact2.png?amount=1200000',
+  }] });
+  const { eduflow, calls } = setup({
+    routes: { '/outbox/claim': route },
+    imageFetch: async () => ({ ok: true, status: 200, arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer }),
+    extra: {
+      tempDir: dir,
+      sendText: async (m) => { seen.push(m); },
+    },
+  });
+  await eduflow.drainOutbox();
+  assert.equal(seen.length, 1);
+  assert.ok(seen[0].attachmentPath, 'phải truyền đường dẫn ảnh');
+  assert.equal(existsSync(seen[0].attachmentPath), false, 'tệp tạm phải bị xoá sau khi gửi');
+  assert.equal(readdirSync(dir).length, 0);
+  const r = calls.find((c) => c.path === '/outbox/result').body;
+  assert.equal(r.ok, true);
+});
+
+test('outbox có ảnh: tải lỗi → gửi chữ không ảnh và vẫn báo ok', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'eduflow-img-'));
+  const seen = [];
+  const { eduflow, calls } = setup({
+    routes: { '/outbox/claim': () => jsonRes({ messages: [{
+      id: MSG_ID(0), threadId: GROUP, threadType: 1, text: 'Nhắc học phí', mentions: [],
+      imageUrl: 'https://img.vietqr.io/image/x.png',
+    }] }) },
+    imageFetch: async () => { throw new Error('ECONNRESET'); },
+    extra: {
+      tempDir: dir,
+      sendText: async (m) => { seen.push(m); },
+    },
+  });
+  await eduflow.drainOutbox();
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].attachmentPath, undefined);
+  assert.equal(seen[0].text, 'Nhắc học phí');
+  const r = calls.find((c) => c.path === '/outbox/result').body;
+  assert.equal(r.ok, true);
+});
+
+test('outbox có ảnh: ảnh lớn hơn 5 MB → gửi chữ không ảnh', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'eduflow-img-'));
+  const seen = [];
+  const { eduflow } = setup({
+    routes: { '/outbox/claim': () => jsonRes({ messages: [{
+      id: MSG_ID(0), threadId: GROUP, threadType: 1, text: 'QR', mentions: [],
+      imageUrl: 'https://img.vietqr.io/image/big.png',
+    }] }) },
+    imageFetch: async () => ({ ok: true, status: 200, arrayBuffer: async () => new Uint8Array(5 * 1024 * 1024 + 1).buffer }),
+    extra: {
+      tempDir: dir,
+      sendText: async (m) => { seen.push(m); },
+    },
+  });
+  await eduflow.drainOutbox();
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].attachmentPath, undefined);
+});
+
+test('outbox không có ảnh: không tải gì, không truyền attachmentPath', async () => {
+  const seen = [];
+  const downloaded = [];
+  const { eduflow } = setup({
+    routes: { '/outbox/claim': () => jsonRes({ messages: [{
+      id: MSG_ID(0), threadId: GROUP, threadType: 1, text: 'tin chữ', mentions: [],
+    }] }) },
+    imageFetch: async (url) => { downloaded.push(url); return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) }; },
+    extra: { sendText: async (m) => { seen.push(m); } },
+  });
+  await eduflow.drainOutbox();
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].attachmentPath, undefined);
+  assert.deepEqual(downloaded, []);
+});
+

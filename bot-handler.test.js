@@ -398,13 +398,15 @@ test('kết nối ổn định sau khi bị đá thì xoá needsRelogin', async 
 const CLASS_GROUP = '7234567890123456789';
 
 function fakeEduflow({ linked = [CLASS_GROUP], enabled = true, throws = false } = {}) {
-  const calls = { messages: [], events: [] };
+  const calls = { messages: [], events: [], commands: [], images: [] };
   return {
     calls,
     enabled,
     isLinked: (id) => linked.includes(String(id)),
     isLinkCode: (text) => /LK[\s._-]{0,3}[A-Z0-9]{6}/i.test(String(text)),
     handleGroupMessage: async (m) => { calls.messages.push(m); if (throws) throw new Error('boom'); },
+    handleStaffCommand: async (m) => { calls.commands.push(m); },
+    handleGroupImage: async (m) => { calls.images.push(m); },
     onGroupEvent: async (e) => { calls.events.push(e); },
   };
 }
@@ -437,6 +439,58 @@ test('tin nhóm đã liên kết: chỉ tới eduflow, không tới Hermes, khô
   assert.equal(eduflow.calls.messages[0].threadId, CLASS_GROUP);
   assert.equal(eduflow.calls.messages[0].senderUid, 'u-1');
   assert.equal(eduflow.calls.messages[0].content, 'chào cả lớp @bot');
+  assert.equal(forwarded.length, 0);
+  assert.equal(store.getHistory('bot-uid', CLASS_GROUP, 1, 10).length, 0);
+});
+
+test('tin nhóm đã liên kết: lệnh chữ và ảnh bill đi tiếp tới EduFlow, không tới Hermes', async (t) => {
+  const eduflow = fakeEduflow();
+  const { listener, server, store } = await harness(t, { eduflow });
+  const forwarded = await attachHermes(t, server);
+
+  listener.emit('message', incoming({
+    text: 'vắng Minh, Hùng có phép', senderUid: 'u-1', threadId: CLASS_GROUP, type: ThreadType.Group,
+  }));
+  await waitFor(() => eduflow.calls.commands.length === 1, 'eduflow nhận lệnh chữ');
+  assert.equal(eduflow.calls.commands[0].threadId, CLASS_GROUP);
+  assert.equal(eduflow.calls.commands[0].senderUid, 'u-1');
+  assert.equal(eduflow.calls.commands[0].text, 'vắng Minh, Hùng có phép');
+
+  // Ảnh (không chữ): đi nhánh ảnh bill.
+  const photo = incoming({ text: '', senderUid: 'p-1', threadId: CLASS_GROUP, type: ThreadType.Group });
+  photo.data.msgType = 'chat.photo';
+  photo.data.content = { href: 'https://tt-files-w11.zdn.vn/gr/jpg/abc/1.jpg' };
+  listener.emit('message', photo);
+  await waitFor(() => eduflow.calls.images.length === 1, 'eduflow nhận ảnh');
+  assert.equal(eduflow.calls.images[0].imageUrl, 'https://tt-files-w11.zdn.vn/gr/jpg/abc/1.jpg');
+  assert.equal(eduflow.calls.images[0].senderUid, 'p-1');
+
+  await settle();
+  assert.equal(forwarded.length, 0);
+  assert.equal(store.getHistory('bot-uid', CLASS_GROUP, 1, 10).length, 0);
+});
+
+test('tin nhóm chưa liên kết: không gọi nhánh lệnh chữ hay ảnh bill', async (t) => {
+  const eduflow = fakeEduflow({ linked: [] });
+  const { listener } = await harness(t, { eduflow });
+  listener.emit('message', incoming({
+    text: 'vắng Minh', senderUid: 'u-1', threadId: 'group-other', type: ThreadType.Group,
+  }));
+  await settle();
+  assert.equal(eduflow.calls.commands.length, 0);
+  assert.equal(eduflow.calls.images.length, 0);
+});
+
+test('tin nhóm đã liên kết: lỗi ở nhánh lệnh chữ không làm hỏng nhánh khác', async (t) => {
+  const eduflow = fakeEduflow();
+  eduflow.handleStaffCommand = async () => { throw new Error('boom'); };
+  const { listener, server, store } = await harness(t, { eduflow });
+  const forwarded = await attachHermes(t, server);
+  listener.emit('message', incoming({
+    text: 'vắng Minh', senderUid: 'u-1', threadId: CLASS_GROUP, type: ThreadType.Group,
+  }));
+  await waitFor(() => eduflow.calls.messages.length === 1, 'nhánh tin thường vẫn chạy');
+  await settle();
   assert.equal(forwarded.length, 0);
   assert.equal(store.getHistory('bot-uid', CLASS_GROUP, 1, 10).length, 0);
 });

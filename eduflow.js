@@ -6,8 +6,11 @@
  * (sendText, acquire, api, listGroups) được truyền vào.
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
-import { dirname } from 'path';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs';
+import { writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { dirname, join } from 'path';
+import { randomBytes } from 'crypto';
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Khớp findLinkCode phía EduFlow: LK + tối đa 3 phân cách + 6 ký tự, có ranh giới hai phía.
@@ -32,6 +35,35 @@ const HEARTBEAT_EVERY_MS = 60_000;
 const CLAIM_EVERY_MS = 5_000; // 12 lần/phút, dưới giới hạn 120 lần/phút của EduFlow
 const SYNC_EVERY_MS = 30 * 60_000;
 const THREAD_GROUP = 1;
+
+/** Ảnh bill: tối đa 1 lần gọi /bills mỗi người mỗi 10 giây (spec §5.2). */
+const BILL_MIN_GAP_MS = 10_000;
+/** Ảnh trong tin gửi đi: tải về tối đa 15 s, ≤ 5 MB. */
+const IMAGE_DOWNLOAD_TIMEOUT_MS = 15_000;
+const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Lọc rẻ trước khi gọi EduFlow: chỉ tin có một trong các từ khoá này mới có thể là lệnh
+ * điểm danh/BTVN. Luật thật nằm ở EduFlow (`parseCommand`); đây chỉ để không gọi API cho
+ * mọi câu chuyện phiếm trong nhóm.
+ */
+const COMMAND_KEYWORDS = ['vang', 'nghi', 'chua lam', 'khong lam', 'thieu', 'kp', 'cp', 'du'];
+
+/** Bỏ dấu tiếng Việt + chữ thường để so từ khoá. */
+export function stripDiacritics(s) {
+  return String(s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase();
+}
+
+/** Tin này có thể là lệnh điểm danh/BTVN không (chỉ là lọc rẻ; luật thật nằm ở EduFlow). */
+export function looksLikeCommand(text) {
+  const s = stripDiacritics(text);
+  if (!s.trim()) return false;
+  return COMMAND_KEYWORDS.some((k) => new RegExp(`(^|[^a-z0-9])${k}([^a-z0-9]|$)`).test(s));
+}
 
 const REPLIES = {
   invalid_code: 'Mã không đúng hoặc đã hết hạn. Thầy/cô lấy mã mới trên trang lớp nhé.',
@@ -81,6 +113,7 @@ export function createEduflow({
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   dataFile = 'data/eduflow-groups.json',
   log = console,
+  tempDir = tmpdir(),
 } = {}) {
   const baseUrl = String(env.EDUFLOW_API_URL || '').trim().replace(/\/+$/, '');
   const apiKey = String(env.EDUFLOW_API_KEY || '').trim();
@@ -89,6 +122,8 @@ export function createEduflow({
   const self = String(selfUid || '');
 
   let linked = new Set();
+  /** Nhóm → danh sách UID Zalo của giáo viên/trợ giảng lớp đó (từ heartbeat). */
+  let staffByGroup = new Map();
   let groupCount = 0;
   let failures = 0;
   let blockedUntil = 0;
@@ -101,12 +136,19 @@ export function createEduflow({
   let draining = false;
   let timers = [];
   const failReplyAt = new Map();
+  /** Lần cuối mỗi người gửi ảnh được gọi /bills. */
+  const lastBillAt = new Map();
 
   if (enabled) {
     try {
       if (existsSync(dataFile)) {
         const saved = JSON.parse(readFileSync(dataFile, 'utf8'));
         linked = new Set((saved?.linkedGroupIds || []).map(String));
+        staffByGroup = new Map(
+          (Array.isArray(saved?.groups) ? saved.groups : [])
+            .filter((g) => g && g.id != null)
+            .map((g) => [String(g.id), new Set((g.staffUids || []).map(String))]),
+        );
       }
     } catch (err) {
       log.warn?.(`[eduflow] không đọc được cache nhóm: ${err?.message || err}`);
@@ -124,7 +166,12 @@ export function createEduflow({
     try {
       mkdirSync(dirname(dataFile), { recursive: true });
       const tmp = `${dataFile}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ linkedGroupIds: [...linked], savedAt: now() }));
+      writeFileSync(tmp, JSON.stringify({
+        linkedGroupIds: [...linked],
+        // `groups` là khoá mới của 4B; sidecar 4A đọc `linkedGroupIds` nên bỏ qua được.
+        groups: [...staffByGroup].map(([id, uids]) => ({ id, staffUids: [...uids] })),
+        savedAt: now(),
+      }));
       renameSync(tmp, dataFile);
     } catch (err) {
       log.warn?.(`[eduflow] không ghi được cache nhóm: ${err?.message || err}`);
@@ -255,6 +302,73 @@ export function createEduflow({
     return true;
   }
 
+  /**
+   * Lệnh chữ trong nhóm đã liên kết: chỉ khi người gửi là giáo viên/trợ giảng của lớp VÀ tin
+   * có từ khoá điểm danh/BTVN. Trả `true` khi đã xử lý (kể cả khi bot quyết định im lặng).
+   *
+   * Không phải staff → **không gọi API** (Review Focus 2 ở phía EduFlow vẫn là chốt chặn cuối).
+   */
+  async function handleStaffCommand({ threadId, senderUid, senderName, text } = {}) {
+    if (!enabled) return false;
+    const groupId = String(threadId);
+    if (!linked.has(groupId)) return false;
+    const staff = staffByGroup.get(groupId);
+    if (!staff || !staff.has(String(senderUid))) return false;
+    if (!looksLikeCommand(text)) return false;
+
+    const data = await post('/commands/text', {
+      groupId,
+      senderUid: String(senderUid),
+      senderName: String(senderName || '').slice(0, 200),
+      text: String(text ?? '').slice(0, 2000),
+    });
+    if (!data) return true;
+    if (data.handled !== true) return true;
+    if (data.reply) await replyInGroup(groupId, data.reply);
+    return true;
+  }
+
+  /** Gửi một câu trả lời của bot vào nhóm; lỗi gửi chỉ ghi log, không ném ra. */
+  async function replyInGroup(groupId, text) {
+    try {
+      await acquire();
+      await sendText({ threadId: groupId, threadType: THREAD_GROUP, text: String(text), mentions: [] });
+    } catch (err) {
+      log.warn?.(`[eduflow] không gửi được câu trả lời: ${err?.message || err}`);
+    }
+  }
+
+  /**
+   * Ảnh trong nhóm đã liên kết (bất kỳ ai) → /bills để EduFlow đọc bill.
+   * Tối đa một lần gọi mỗi người mỗi 10 giây để một người gửi cả album không thành chục lần.
+   */
+  async function handleGroupImage({ threadId, senderUid, senderName, imageUrl } = {}) {
+    if (!enabled) return false;
+    const groupId = String(threadId);
+    if (!linked.has(groupId)) return false;
+    const url = String(imageUrl || '');
+    if (!/^https?:\/\//i.test(url)) return false;
+
+    const who = String(senderUid);
+    const t = now();
+    if (t - (lastBillAt.get(who) ?? -Infinity) < BILL_MIN_GAP_MS) return true;
+    lastBillAt.set(who, t);
+    if (lastBillAt.size > 2000) {
+      for (const [k, at] of lastBillAt) {
+        if (t - at >= BILL_MIN_GAP_MS) lastBillAt.delete(k);
+      }
+    }
+
+    const data = await post('/bills', {
+      groupId,
+      senderUid: who,
+      senderName: String(senderName || '').slice(0, 200),
+      imageUrl: url.slice(0, 2000),
+    });
+    if (data?.handled === true && data.reply) await replyInGroup(groupId, data.reply);
+    return true;
+  }
+
   async function onGroupEvent(event) {
     if (!enabled || !event) return;
     const type = event.type;
@@ -292,6 +406,12 @@ export function createEduflow({
     const data = await post('/heartbeat', { zaloUid: self, version, groupCount }, { force: true });
     if (!data || !Array.isArray(data.linkedGroupIds)) return;
     linked = new Set(data.linkedGroupIds.map(String));
+    // `groups[].staffUids`: chỉ sidecar 4B dùng, sidecar 4A gửi/đọc thiếu khoá này vẫn chạy.
+    staffByGroup = new Map(
+      (Array.isArray(data.groups) ? data.groups : [])
+        .filter((g) => g && g.id != null)
+        .map((g) => [String(g.id), new Set((g.staffUids || []).map(String))]),
+    );
     saveCache();
   }
 
@@ -347,6 +467,38 @@ export function createEduflow({
     sendTimes.push(lastSendAt);
   }
 
+  /**
+   * Tải ảnh của một tin trong hàng đợi về thư mục tạm của hệ điều hành.
+   * Trả đường dẫn tệp, hoặc null khi tải lỗi / quá lớn (khi đó gửi chữ không ảnh).
+   */
+  async function downloadImage(url) {
+    const src = String(url || '');
+    if (!/^https:\/\//i.test(src)) return null;
+    let res;
+    try {
+      res = await fetchImpl(src, { signal: AbortSignal.timeout(IMAGE_DOWNLOAD_TIMEOUT_MS) });
+    } catch (err) {
+      log.warn?.(`[eduflow] không tải được ảnh tin trong hàng đợi: ${err?.message || err}`);
+      return null;
+    }
+    if (!res?.ok) return null;
+    let buf;
+    try {
+      buf = Buffer.from(await res.arrayBuffer());
+    } catch {
+      return null;
+    }
+    if (!buf.length || buf.length > IMAGE_MAX_BYTES) return null;
+    const file = join(tempDir, `eduflow-${now()}-${randomBytes(6).toString('hex')}.img`);
+    try {
+      await writeFile(file, buf);
+    } catch (err) {
+      log.warn?.(`[eduflow] không ghi được ảnh tạm: ${err?.message || err}`);
+      return null;
+    }
+    return file;
+  }
+
   async function drainOutbox() {
     if (!enabled || draining) return 0;
     draining = true;
@@ -357,13 +509,29 @@ export function createEduflow({
       let done = 0;
       for (const msg of messages) {
         const { text, mentions } = buildOutboxMessage(msg.text, msg.mentions);
+        let attachmentPath = null;
         let result;
         try {
           await paceSend();
-          await sendText({ threadId: String(msg.threadId), threadType: msg.threadType, text, mentions });
+          if (msg.imageUrl) {
+            attachmentPath = await downloadImage(msg.imageUrl);
+            // Tải ảnh lỗi không phải lỗi gửi: vẫn gửi phần chữ và báo ok.
+            if (!attachmentPath) logThrottled('warn', 'không tải được ảnh, gửi tin không kèm ảnh', 'image');
+          }
+          await sendText({
+            threadId: String(msg.threadId),
+            threadType: msg.threadType,
+            text,
+            mentions,
+            ...(attachmentPath ? { attachmentPath } : {}),
+          });
           result = { id: msg.id, ok: true };
         } catch (err) {
           result = { id: msg.id, ok: false, error: String(err?.message || err).slice(0, 500) };
+        } finally {
+          if (attachmentPath) {
+            try { unlinkSync(attachmentPath); } catch { /* tệp tạm, không quan trọng */ }
+          }
         }
         await reportResult(result);
         done += 1;
@@ -398,12 +566,19 @@ export function createEduflow({
     isLinked: (groupId) => enabled && linked.has(String(groupId)),
     isLinkCode: (text) => findExactLinkCode(text) !== null,
     handleGroupMessage,
+    handleStaffCommand,
+    handleGroupImage,
     onGroupEvent,
     heartbeat,
     syncGroups,
     drainOutbox,
     start,
     stop,
-    state: () => ({ backoffMs: failures ? Math.min(BACKOFF_MAX_MS, BACKOFF_START_MS * 2 ** (failures - 1)) : 0, blockedUntil, authBlocked }),
+    state: () => ({
+      backoffMs: failures ? Math.min(BACKOFF_MAX_MS, BACKOFF_START_MS * 2 ** (failures - 1)) : 0,
+      blockedUntil,
+      authBlocked,
+      staffUids: (groupId) => [...(staffByGroup.get(String(groupId)) ?? [])],
+    }),
   };
 }

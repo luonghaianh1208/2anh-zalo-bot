@@ -825,7 +825,7 @@ export async function sendFileNotice({ api, threadId, threadType, path, actorUid
 }
 
 export async function sendSystemNotice({
-  api, threadId, threadType, text, mentions = null, quote = null,
+  api, threadId, threadType, text, mentions = null, quote = null, attachments = null,
   actorUid = 'system', actorRole = 'system', action = 'send_system_notice', remember = true,
 }) {
   if (!activeStore) throw new Error('Zalo store is not ready');
@@ -850,14 +850,18 @@ export async function sendSystemNotice({
     const content = { msg: String(text) };
     if (mentions?.length) content.mentions = mentions;
     if (quote) content.quote = quote;
+    if (attachments?.length) content.attachments = attachments;
     let result;
     try {
       result = await api.sendMessage(content, String(threadId), threadType);
     } catch (err) {
       // Như tin thường: Zalo từ chối tag / trích dẫn (có mã lỗi số, hoặc zca-js không nhận kiểu trích dẫn) thì gửi lại chữ thường.
+      // Ảnh thì giữ: bỏ ảnh ở lần gửi lại sẽ mất QR học phí mà người dùng đã bấm gửi.
       const zaloRefused = /^-?\d+$/.test(String(err?.code ?? '')) || err?.name === 'ZaloApiError';
       if (!(content.mentions || content.quote) || !zaloRefused) throw err;
-      result = await api.sendMessage({ msg: content.msg }, String(threadId), threadType);
+      const retry = { msg: content.msg };
+      if (content.attachments) retry.attachments = content.attachments;
+      result = await api.sendMessage(retry, String(threadId), threadType);
     }
     if (remember) rememberOutboundResult(result, threadId, threadType, text);
     else registerNoStoreIds(result);

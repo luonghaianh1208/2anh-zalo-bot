@@ -272,6 +272,45 @@ async function forwardToEduflow(api, msg, groupId, content) {
   }
 }
 
+/**
+ * Lệnh điểm danh/BTVN trong nhóm lớp đã liên kết. Sidecar chỉ lọc rẻ theo từ khoá và theo
+ * danh sách giáo viên của lớp (từ heartbeat); quyền thật và việc ghi dữ liệu nằm ở EduFlow.
+ */
+async function forwardCommandToEduflow(msg, groupId, content) {
+  const eduflow = activeEduflow;
+  if (typeof eduflow?.handleStaffCommand !== 'function') return;
+  try {
+    await eduflow.handleStaffCommand({
+      threadId: groupId,
+      senderUid: String(msg.data?.uidFrom ?? ''),
+      senderName: msg.data?.dName || '',
+      text: content,
+    });
+  } catch (err) {
+    console.error('[bot] lỗi eduflow khi xử lý lệnh chữ:', err?.message || err);
+  }
+}
+
+/** Ảnh trong nhóm lớp đã liên kết → EduFlow đọc bill. Bất kể người gửi (thường là phụ huynh). */
+async function forwardImageToEduflow(msg, groupId) {
+  const eduflow = activeEduflow;
+  if (typeof eduflow?.handleGroupImage !== 'function') return;
+  // Ảnh Zalo thường là URL không đuôi; ưu tiên bản đọc được (jpg/png/webp) nếu tin có nhiều URL.
+  const urls = extractMediaUrls(msg).map(String);
+  const imageUrl = urls.find((u) => /\.(jpe?g|png|webp)(\?|#|$)/i.test(u)) || urls[0];
+  if (!imageUrl) return;
+  try {
+    await eduflow.handleGroupImage({
+      threadId: groupId,
+      senderUid: String(msg.data?.uidFrom ?? ''),
+      senderName: msg.data?.dName || '',
+      imageUrl,
+    });
+  } catch (err) {
+    console.error('[bot] lỗi eduflow khi xử lý ảnh nhóm:', err?.message || err);
+  }
+}
+
 async function handleIncomingMessage(api, msg, stickers = null) {
   // Tra nhãn dán trước khi lưu: lịch sử ghi "[Nhãn dán: cười]" thay vì một
   // dòng trống, và các tầng sau không phải biết gì thêm.
@@ -284,7 +323,13 @@ async function handleIncomingMessage(api, msg, stickers = null) {
   if (efGroup && activeEduflow) {
     const efContent = extractText(msg).trim();
     if (activeEduflow.isLinked(efGroup)) {
-      if (!msg.isSelf) await forwardToEduflow(api, msg, efGroup, efContent);
+      if (!msg.isSelf) {
+        // Lệnh điểm danh/BTVN, ảnh bill và đường nhận mã liên kết của 4A là ba nhánh độc lập:
+        // một tin ảnh có chú thích vẫn phải được đọc bill.
+        await forwardToEduflow(api, msg, efGroup, efContent);
+        if (efContent) await forwardCommandToEduflow(msg, efGroup, efContent);
+        if (extractMediaUrls(msg).length) await forwardImageToEduflow(msg, efGroup);
+      }
       return;
     }
     // Trùng định dạng mã nhưng EduFlow báo không phải mã (vd. "lk camera"): xử lý như tin thường.
