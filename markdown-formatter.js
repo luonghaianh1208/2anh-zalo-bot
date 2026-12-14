@@ -319,6 +319,13 @@ function renderInline(line, base) {
       continue;
     }
 
+    // [/color] thừa, không có thẻ mở → bỏ
+    const strayClose = rest.match(/^\[\/(red|green|orange|yellow)\]/i);
+    if (strayClose) {
+      i += strayClose[0].length;
+      continue;
+    }
+
     // [chữ](liên kết)
     const link = rest.match(/^\[([^\]\n]+)\]\(([^)\s]+)\)/);
     if (link) {
@@ -394,7 +401,15 @@ function matchColorTag(rest) {
     const open = `[${name}]`;
     if (rest.slice(0, open.length).toLowerCase() !== open) continue;
     const closeIdx = rest.toLowerCase().indexOf(`[/${name}]`, open.length);
-    if (closeIdx === -1) continue;
+    if (closeIdx === -1) {
+      // Model hay quên thẻ đóng ("giá vốn [orange] 13.5 triệu/chỉ."): tô màu tới
+      // hết câu thay vì để thẻ lộ nguyên văn ra Zalo.
+      const lead = rest.slice(open.length).match(/^\s*/)[0].length;
+      const body = rest.slice(open.length + lead);
+      const end = body.search(/[.!?;](?=\s|$)/);
+      const inner = end === -1 ? body : body.slice(0, end);
+      return { name, inner, consumed: open.length + lead + inner.length };
+    }
     return {
       name,
       inner: rest.slice(open.length, closeIdx),

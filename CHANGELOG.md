@@ -2,6 +2,12 @@
 
 Theo chuẩn [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/).
 
+## [2.69.3] — 2026-12-15
+
+### Sửa — Thẻ màu quên đóng không còn lộ ra tin nhắn Zalo
+- Model đôi khi viết thẻ màu mà không có thẻ đóng, ví dụ "giá vốn [orange] 13.5 triệu/chỉ." hay "[yellow] Chúc hai sếp…". Trước đây chữ "[orange]", "[yellow]" hiện nguyên văn trong tin.
+- Nay thẻ mở không có thẻ đóng sẽ tô màu tới hết câu (dấu . ! ? ; hoặc cuối dòng). Thẻ đóng thừa không có thẻ mở thì bị bỏ.
+
 ## [2.69.2] — 2026-12-09
 
 ### Sửa — Ẩn các câu báo nén ngữ cảnh tiếng Anh của Hermes

@@ -34,6 +34,25 @@ test('màu chữ và `mã` bên trong đoạn in nghiêng vẫn được dịch,
   assert.equal(italic.len, msg.length);
 });
 
+test('thẻ màu quên đóng tô màu tới hết câu, không lộ thẻ ra tin nhắn', () => {
+  // Tin thật Uyển Nhi gửi ngày 15/12: "[orange]" và "[yellow]" không có thẻ đóng.
+  const input = 'Tổng cộng mình có **14 chỉ vàng 9999** với giá vốn [orange] 13.5 triệu/chỉ. Em sẽ theo dõi sát sao ạ.\n\n'
+    + 'Hai sếp còn cần gì không ạ? [yellow] Chúc hai sếp sớm có tin vui nhé!';
+  const { msg, styles } = formatZaloMarkdown(input);
+  assert.ok(!/\[\/?(orange|yellow)\]/.test(msg), `còn lộ thẻ màu: ${msg}`);
+  const orange = styles.find((s) => s.st === 'c_f27806');
+  assert.equal(msg.slice(orange.start, orange.start + orange.len), '13.5 triệu/chỉ');
+  const yellow = styles.find((s) => s.st === 'c_f7b503');
+  assert.equal(msg.slice(yellow.start, yellow.start + yellow.len), 'Chúc hai sếp sớm có tin vui nhé');
+  assert.ok(msg.includes('giá vốn 13.5 triệu/chỉ. Em sẽ'), msg);
+});
+
+test('thẻ đóng màu thừa, không có thẻ mở, bị bỏ đi', () => {
+  const { msg, styles } = formatZaloMarkdown('Xong rồi ạ[/green]. Hạn nộp [red]thứ Sáu[/red].');
+  assert.equal(msg, 'Xong rồi ạ. Hạn nộp thứ Sáu.');
+  assert.equal(styles.length, 1);
+});
+
 test('ngân sách byte giữ chỗ cho tag @Tên gắn sau khi cắt, kể cả khi có màu chữ', () => {
   // Tin sát trần: chữ có dấu + màu đỏ/xanh/cam + in đậm, kèm 12 tag người.
   const line = (n) => `@Thành viên ${n} ơi, [red]hạn chót 15/10[/red] nộp **bài dự thi** và [xanh]đã duyệt[/xanh], [cam]lưu ý đọc kỹ thể lệ[/cam].`;
