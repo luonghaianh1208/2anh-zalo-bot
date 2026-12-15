@@ -3373,6 +3373,36 @@ class ZaloKbScopeTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(allowed["success"])
             self.assertIn("21-KH.txt", allowed["result"]["content"])
 
+    async def test_folder_locked_to_groups_is_hidden_everywhere_else(self):
+        locked = os.path.join(self.root.name, "khkt-du-an")
+        os.makedirs(locked, exist_ok=True)
+        with open(os.path.join(locked, "bao-cao.txt"), "w", encoding="utf-8") as fh:
+            fh.write("báo cáo riêng")
+        with open(os.path.join(locked, ".chi-nhom"), "w", encoding="utf-8") as fh:
+            fh.write("# chỉ nhóm KHKT\n111\n")
+        secret = "khkt-du-an/bao-cao.txt"
+
+        async def sees(**turn):
+            zalo_tools.bind_turn(turn or None)
+            listed = secret in self.paths(await zalo_tools.zalo_kb_list({}))
+            read = json.loads(await zalo_tools.zalo_kb_read({"path": secret}))["success"]
+            self.assertEqual(listed, read)
+            return listed
+
+        self.addCleanup(zalo_tools.bind_turn, None)
+        self.assertTrue(await sees(sender_uid="9", thread_id="111", is_group=True, is_owner=False))
+        self.assertFalse(await sees(sender_uid="9", thread_id="222", is_group=True, is_owner=False))
+        # Người trong nhóm nhắn riêng: vẫn chặn — khoá theo nhóm, không theo người.
+        self.assertFalse(await sees(sender_uid="9", thread_id="9", is_group=False, is_owner=False))
+        # Chủ nhân nhắn riêng thì đọc được; hỏi trong nhóm khác thì không, kẻo lộ ra nhóm đó.
+        self.assertTrue(await sees(sender_uid="1", thread_id="1", is_group=False, is_owner=True))
+        self.assertFalse(await sees(sender_uid="1", thread_id="222", is_group=True, is_owner=True))
+        # Ngoài lượt chat (cron…): đóng.
+        self.assertFalse(await sees())
+        # Thư mục không khoá vẫn như cũ.
+        zalo_tools.bind_turn({"sender_uid": "9", "thread_id": "222", "is_group": True, "is_owner": False})
+        self.assertIn("ngay-goc.txt", self.paths(await zalo_tools.zalo_kb_list({})))
+
     async def test_large_store_lists_top_level_folders_so_the_agent_can_narrow_down(self):
         big = os.path.join(self.root.name, "ĐOÀN CNT 24-25")
         os.makedirs(big, exist_ok=True)

@@ -559,7 +559,7 @@ async def zalo_send_file(args: Dict[str, Any], **_kw) -> str:
             if target is None or not target.is_file():
                 return _err(f"chỉ gửi được tệp trong kho tài liệu, không gửi được '{p}'")
             rel = target.relative_to(root).as_posix()
-            if not _kb_allowed(rel):
+            if not _kb_allowed(rel) or not _kb_group_ok(root, rel):
                 return _err(f"tệp '{rel}' nằm ngoài phạm vi được phép chia sẻ")
             safe.append(str(target))
         paths = safe
@@ -1030,7 +1030,7 @@ async def zalo_send_voice(args: Dict[str, Any], **_kw) -> str:
             if target is None or not target.is_file():
                 return _err("chỉ gửi được voice cục bộ nằm trong kho tài liệu")
             rel = target.relative_to(root).as_posix()
-            if not _kb_allowed(rel):
+            if not _kb_allowed(rel) or not _kb_group_ok(root, rel):
                 return _err(f"tệp '{rel}' nằm ngoài phạm vi được phép chia sẻ")
             url = str(target)
         adapter = _ACTIVE_ADAPTER
@@ -1929,6 +1929,35 @@ def _kb_allowed(rel_posix: str) -> bool:
     return not any(p in low for p in KB_SKIP_PATTERNS)
 
 
+KB_GROUP_LOCK = ".chi-nhom"
+
+
+def _kb_group_ok(root, rel_posix: str) -> bool:
+    """Thư mục cấp 1 có tệp ``.chi-nhom`` (mỗi dòng một mã nhóm, ``#`` là ghi chú) chỉ mở cho các nhóm đó.
+
+    Xét theo lượt hiện tại nên KHÔNG đặt trong _kb_allowed (bộ lọc ấy dựng đệm dùng chung). Người trong nhóm nhắn
+    riêng vẫn bị chặn; chủ nhân đọc được khi nhắn riêng, hỏi ở nhóm khác thì không, kẻo nội dung lộ ra nhóm đó.
+    Ngoài lượt chat (cron…) thì đóng.
+    """
+    parts = rel_posix.split("/")
+    if len(parts) < 2:
+        return True
+    lock = root / parts[0] / KB_GROUP_LOCK
+    try:
+        raw = lock.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    allowed = {line.split("#", 1)[0].strip() for line in raw.splitlines()} - {""}
+    turn = _turn()
+    if not turn:
+        return False
+    if turn.get("is_group"):
+        return str(turn.get("thread_id") or "") in allowed
+    return bool(turn.get("is_owner"))
+
+
 def _kb_root() -> Optional["Path"]:
     from pathlib import Path
     raw = (_kb_dir_setting() or "").strip()
@@ -2033,6 +2062,7 @@ async def zalo_kb_list(args: Dict[str, Any], **_kw) -> str:
 
     query = (args.get("query") or "").strip().lower()
     files, skipped, _ = _kb_listing(root, query)
+    files = [f for f in files if _kb_group_ok(root, str(f.get("path", "")))]
 
     # Đệm giữ cả cây, nhưng chỉ đưa cho agent một nắm vừa phải — nhồi vài nghìn
     # đường dẫn vào ngữ cảnh vừa tốn token vừa làm nó khó chọn.
@@ -2153,7 +2183,7 @@ async def zalo_kb_read(args: Dict[str, Any], **_kw) -> str:
 
     # Áp cùng bộ lọc như khi liệt kê. Nếu chỉ lọc lúc liệt kê thì đoán đúng
     # tên tệp là đọc được — che khỏi danh sách không phải là chặn.
-    if not _kb_allowed(target.relative_to(root).as_posix()):
+    if not _kb_allowed(target.relative_to(root).as_posix()) or not _kb_group_ok(root, target.relative_to(root).as_posix()):
         return _err(f"không có tệp '{rel}' trong kho tài liệu")
 
     if not _kb_readable(target.suffix):

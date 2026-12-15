@@ -2,6 +2,13 @@
 
 Theo chuẩn [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/).
 
+## [2.69.4] — 2026-12-15
+
+### Thêm — Khoá một thư mục kho tài liệu cho riêng vài nhóm
+- Đặt tệp `.chi-nhom` vào một thư mục cấp 1 của kho tài liệu (`ZALO_KB_DIR`), mỗi dòng một mã nhóm Zalo (dòng bắt đầu bằng `#` là ghi chú). Chỉ các nhóm đó thấy và đọc được thư mục; bot cũng không gửi tệp trong đó ra nơi khác.
+- Người trong nhóm nhắn riêng vẫn bị chặn. Chủ bot đọc được khi nhắn riêng; hỏi trong nhóm khác thì bị chặn để nội dung không lộ ra nhóm đó. Việc chạy theo lịch (không có người hỏi) cũng không đọc được.
+- Thư mục không có `.chi-nhom` vẫn như cũ.
+
 ## [2.69.3] — 2026-12-15
 
 ### Sửa — Thẻ màu quên đóng không còn lộ ra tin nhắn Zalo
